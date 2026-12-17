@@ -1,0 +1,9 @@
+{
+  "id": "scholia-vocabulary",
+  "name": "Scholia Vocabulary",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Ebbinghaus forgetting curve vocabulary notebook with rolling mixed practice (listen, dictation, flashcards) and contextual note backlinks.",
+  "author": "Scholia",
+  "isDesktopOnly": false
+}

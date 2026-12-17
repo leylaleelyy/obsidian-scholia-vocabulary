@@ -1,0 +1,536 @@
+import { Editor, MarkdownView, Menu, Notice, Plugin, WorkspaceLeaf } from "obsidian";
+import { AddWordModal } from "./addWordModal";
+import { analyzeWordWise, lookupBestDefinition } from "./ai";
+import { SoundFX } from "./audio";
+import {
+  createEditorHighlightExtension,
+  highlightReadingContainer,
+  refreshAllReadingViews,
+} from "./highlighter";
+import { pickForPractice } from "./model";
+import { PracticeModal } from "./practiceModal";
+import { ScholiaSettingTab } from "./settings";
+import { VocabStore } from "./store";
+import { VIEW_TYPE_VOCAB, VocabItemView } from "./vocabView";
+
+export default class ScholiaVocabularyPlugin extends Plugin {
+  store!: VocabStore;
+
+  async onload(): Promise<void> {
+    this.store = new VocabStore(
+      this.app,
+      () => this.loadData(),
+      (data) => this.saveData(data)
+    );
+    await this.store.load();
+    SoundFX.enabled = this.store.settings.soundEnabled;
+
+    this.registerView(VIEW_TYPE_VOCAB, (leaf) => new VocabItemView(leaf, this.store));
+
+    // Left ribbon icon
+    this.addRibbonIcon("book-open", "Scholia Vocabulary", () => {
+      void this.activateVocabView();
+    });
+
+    // Commands
+    this.addCommand({
+      id: "open-vocabulary-notebook",
+      name: "Open Vocabulary Notebook",
+      callback: () => void this.activateVocabView(),
+    });
+
+    this.addCommand({
+      id: "start-ebbinghaus-practice",
+      name: "Start Ebbinghaus Practice",
+      callback: () => {
+        const all = this.store.all();
+        if (all.length === 0) {
+          new Notice(
+            this.store.settings.lang === "zh"
+              ? "生词本还是空的，先添加几个单词吧。"
+              : "Your vocabulary is empty. Add a few words first."
+          );
+          return;
+        }
+        const picked = pickForPractice(all, this.store.settings.roundSize);
+        new PracticeModal(this.app, this.store, picked, "mixed").open();
+      },
+    });
+
+    this.addCommand({
+      id: "quick-save-word",
+      name: "One-click save word at cursor / selection",
+      callback: () => {
+        void this.quickSaveActiveWord();
+      },
+    });
+
+    this.addCommand({
+      id: "save-selected-word",
+      name: "Look up & edit selected word",
+      editorCallback: (editor, ctx) => {
+        this.openSelectionModal(editor, ctx instanceof MarkdownView ? ctx : null);
+      },
+    });
+
+    this.addCommand({
+      id: "add-word-manually",
+      name: "Add word manually",
+      callback: () => {
+        new AddWordModal(this.app, this.store).open();
+      },
+    });
+
+    this.addCommand({
+      id: "toggle-word-wise",
+      name: "Toggle Word Wise inline glosses",
+      callback: () => {
+        void this.toggleWordWise();
+      },
+    });
+
+    this.addCommand({
+      id: "word-wise-analyze-note",
+      name: "Word Wise: Analyze current note with AI",
+      callback: () => {
+        void this.analyzeCurrentNoteWordWise();
+      },
+    });
+
+    this.addCommand({
+      id: "word-wise-clear-note",
+      name: "Word Wise: Clear AI glosses for current note",
+      callback: () => {
+        void this.clearCurrentNoteWordWise();
+      },
+    });
+
+    // Editor context menu (right-click selected word or word under cursor)
+    this.registerEvent(
+      this.app.workspace.on("editor-menu", (menu, editor, view) => {
+        const target = this.getEditorWordContext(editor, view instanceof MarkdownView ? view : null);
+        if (!target || !target.word || target.word.length > 60) return;
+        const zh = this.store.settings.lang === "zh";
+
+        menu.addItem((item) => {
+          item
+            .setTitle(
+              zh
+                ? `⚡ 一键收藏 “${target.word}”`
+                : `⚡ Quick save “${target.word}”`
+            )
+            .setIcon("bookmark-plus")
+            .onClick(() => {
+              void this.quickSaveTarget(target);
+            });
+        });
+      })
+    );
+
+    // Reading view (Preview mode) right-click menu
+    this.registerDomEvent(document, "contextmenu", (ev: MouseEvent) => {
+      const el = ev.target as HTMLElement | null;
+      if (!el?.closest(".markdown-preview-view")) return;
+      const target = this.getReadingViewWordContext(ev);
+      if (!target || !target.word || target.word.length > 60) return;
+
+      ev.preventDefault();
+      const zh = this.store.settings.lang === "zh";
+      const menu = new Menu();
+
+      menu.addItem((item) => {
+        item
+          .setTitle(
+            zh
+              ? `⚡ 一键收藏 “${target.word}”`
+              : `⚡ Quick save “${target.word}”`
+          )
+          .setIcon("bookmark-plus")
+          .onClick(() => {
+            void this.quickSaveTarget(target);
+          });
+      });
+
+      const rawSel = window.getSelection()?.toString() ?? "";
+      if (rawSel.trim()) {
+        menu.addSeparator();
+        menu.addItem((item) => {
+          item
+            .setTitle(zh ? "复制" : "Copy")
+            .setIcon("copy")
+            .onClick(() => {
+              void navigator.clipboard?.writeText(rawSel);
+            });
+        });
+      }
+
+      menu.showAtMouseEvent(ev);
+    });
+
+    // Highlight saved words + Word Wise in both Live Preview / Source Editor and Reading View
+    const editorHL = createEditorHighlightExtension(this.store);
+    this.registerEditorExtension(editorHL.extension);
+    this.register(editorHL.dispose);
+
+    this.registerMarkdownPostProcessor((el, ctx) => {
+      highlightReadingContainer(el, this.store, ctx.sourcePath);
+    });
+    this.register(
+      this.store.subscribe(() => {
+        refreshAllReadingViews(this.app, this.store);
+      })
+    );
+
+    // Status bar Word Wise quick toggle
+    const statusBarItem = this.addStatusBarItem();
+    statusBarItem.addClass("sv-status-ww");
+    const renderStatusBar = () => {
+      const on = this.store.settings.wordWiseEnabled;
+      const zh = this.store.settings.lang === "zh";
+      statusBarItem.setText(zh ? `Word Wise: ${on ? "开" : "关"}` : `Word Wise: ${on ? "On" : "Off"}`);
+      statusBarItem.toggleClass("is-on", on);
+      statusBarItem.setAttribute(
+        "aria-label",
+        zh ? "点击切换 Word Wise 行间释义" : "Click to toggle Word Wise inline glosses"
+      );
+    };
+    renderStatusBar();
+    this.register(this.store.subscribe(renderStatusBar));
+    this.registerDomEvent(statusBarItem, "click", () => {
+      void this.toggleWordWise();
+    });
+
+    this.addSettingTab(new ScholiaSettingTab(this.app, this, this.store));
+  }
+
+  private async toggleWordWise(): Promise<void> {
+    const zh = this.store.settings.lang === "zh";
+    this.store.settings.wordWiseEnabled = !this.store.settings.wordWiseEnabled;
+    await this.store.save();
+    new Notice(
+      this.store.settings.wordWiseEnabled
+        ? zh
+          ? "Word Wise 行间释义已开启"
+          : "Word Wise enabled"
+        : zh
+        ? "Word Wise 行间释义已关闭"
+        : "Word Wise disabled",
+      2000
+    );
+  }
+
+  private async analyzeCurrentNoteWordWise(): Promise<void> {
+    const zh = this.store.settings.lang === "zh";
+    const file = this.app.workspace.getActiveFile();
+    if (!file) {
+      new Notice(zh ? "请先打开一篇笔记。" : "Open a note first.");
+      return;
+    }
+    const s = this.store.settings;
+    if (!s.aiApiKey.trim()) {
+      new Notice(
+        zh
+          ? "AI 扫描超纲词需要在插件设置中配置 AI API Key（生词本内的词无需 Key 已自动显示行间释义）。"
+          : "Configure an AI API key in settings to scan unfamiliar words (saved words already show Word Wise offline).",
+        4500
+      );
+      return;
+    }
+    const loading = new Notice(
+      zh ? `正在用 AI 扫描 “${file.basename}” 的难词…` : `Analyzing “${file.basename}” for Word Wise…`,
+      0
+    );
+    try {
+      const content = await this.app.vault.cachedRead(file);
+      const preferNative = s.wordWiseLang !== "english";
+      const items = await analyzeWordWise(content, s.wordWiseLevel, preferNative, {
+        provider: s.aiProvider,
+        apiKey: s.aiApiKey,
+        baseUrl: s.aiBaseUrl,
+        model: s.aiModel,
+        nativeLanguage: s.nativeLanguage,
+      });
+      if (!s.wordWiseEnabled) s.wordWiseEnabled = true;
+      await this.store.setWordWiseForNote(file.path, items);
+      loading.hide();
+      new Notice(
+        zh
+          ? `✓ Word Wise 已为本文标注 ${items.length} 个超纲难词`
+          : `✓ Word Wise annotated ${items.length} words in this note`,
+        3200
+      );
+    } catch (err) {
+      loading.hide();
+      const msg = err instanceof Error ? err.message : String(err);
+      new Notice(zh ? `Word Wise 扫描失败：${msg}` : `Word Wise failed: ${msg}`, 4000);
+    }
+  }
+
+  private async clearCurrentNoteWordWise(): Promise<void> {
+    const zh = this.store.settings.lang === "zh";
+    const file = this.app.workspace.getActiveFile();
+    if (!file) return;
+    await this.store.setWordWiseForNote(file.path, []);
+    new Notice(
+      zh ? "已清除本文的 AI Word Wise 标注" : "Cleared AI Word Wise annotations for this note",
+      2200
+    );
+  }
+
+  private getEditorWordContext(
+    editor: Editor,
+    view: MarkdownView | null
+  ): {
+    word: string;
+    sentence: string;
+    articleId: string;
+    title: string;
+    blockId: string;
+  } | null {
+    const cursor = editor.getCursor();
+    const lineText = editor.getLine(cursor.line) ?? "";
+    const selected = editor.getSelection().trim();
+    const word = selected || extractWordAtCursor(lineText, cursor.ch);
+    if (!word) return null;
+    const sentence = extractSentence(lineText, word);
+    const file = view?.file ?? this.app.workspace.getActiveFile();
+    return {
+      word,
+      sentence,
+      articleId: file?.path ?? "",
+      title: file?.basename ?? "",
+      blockId: `L${cursor.line + 1}`,
+    };
+  }
+
+  private getReadingViewWordContext(ev?: MouseEvent): {
+    word: string;
+    sentence: string;
+    articleId: string;
+    title: string;
+    blockId: string;
+  } | null {
+    const sel = window.getSelection();
+    let word = sel?.toString().trim() ?? "";
+    let blockEl: HTMLElement | null = null;
+
+    if (word && sel?.anchorNode) {
+      const baseEl =
+        sel.anchorNode.nodeType === Node.ELEMENT_NODE
+          ? (sel.anchorNode as HTMLElement)
+          : sel.anchorNode.parentElement;
+      blockEl = baseEl?.closest("p, li, blockquote, h1, h2, h3, h4, h5, h6, td") ?? baseEl;
+    } else if (ev && typeof document.caretRangeFromPoint === "function") {
+      const range = document.caretRangeFromPoint(ev.clientX, ev.clientY);
+      if (range && range.startContainer.nodeType === Node.TEXT_NODE) {
+        const text = range.startContainer.textContent ?? "";
+        word = extractWordAtCursor(text, range.startOffset);
+        const parentEl = range.startContainer.parentElement;
+        blockEl = parentEl?.closest("p, li, blockquote, h1, h2, h3, h4, h5, h6, td") ?? parentEl;
+      }
+    }
+
+    if (!word || word.length > 60) return null;
+    const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
+    const file = mdView?.file ?? this.app.workspace.getActiveFile();
+    const paragraphText = blockEl ? extractCleanBlockText(blockEl) : "";
+    return {
+      word,
+      sentence: extractSentence(paragraphText, word),
+      articleId: file?.path ?? "",
+      title: file?.basename ?? "",
+      blockId: "",
+    };
+  }
+
+  private async quickSaveActiveWord(): Promise<void> {
+    const zh = this.store.settings.lang === "zh";
+    const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
+    let target: {
+      word: string;
+      sentence: string;
+      articleId: string;
+      title: string;
+      blockId: string;
+    } | null = null;
+
+    if (mdView && mdView.getMode() === "source") {
+      target = this.getEditorWordContext(mdView.editor, mdView);
+    } else {
+      target = this.getReadingViewWordContext();
+    }
+
+    if (!target) {
+      new Notice(
+        zh
+          ? "请把光标放在英文单词上，或先选中一个单词。"
+          : "Place your cursor on a word or select a word first."
+      );
+      return;
+    }
+
+    await this.quickSaveTarget(target);
+  }
+
+  private async quickSaveTarget(target: {
+    word: string;
+    sentence: string;
+    articleId: string;
+    title: string;
+    blockId: string;
+  }): Promise<void> {
+    const zh = this.store.settings.lang === "zh";
+    const existing = this.store.findByWord(target.word);
+    const hasRichDef = Boolean(
+      existing && existing.definition.english && (existing.definition.native || !this.store.settings.aiApiKey.trim())
+    );
+
+    const loading = hasRichDef
+      ? null
+      : new Notice(
+          zh ? `正在收藏 “${target.word}”…` : `Saving “${target.word}”…`,
+          0
+        );
+
+    try {
+      const s = this.store.settings;
+      const definition = hasRichDef
+        ? existing!.definition
+        : (
+            await lookupBestDefinition(target.word, target.sentence, {
+              provider: s.aiProvider,
+              apiKey: s.aiApiKey,
+              baseUrl: s.aiBaseUrl,
+              model: s.aiModel,
+              nativeLanguage: s.nativeLanguage,
+            })
+          ).definition;
+
+      const { entry, existed, addedSource } = await this.store.upsertWord(
+        target.word,
+        definition,
+        {
+          articleId: target.articleId,
+          title: target.title,
+          blockId: target.blockId,
+          quote: target.word,
+          sentence: target.sentence,
+          offset: 0,
+        },
+        true
+      );
+
+      loading?.hide();
+      SoundFX.playFlip();
+
+      const preview = entry.definition.native || entry.definition.english;
+      const summary = preview
+        ? ` — ${preview.length > 48 ? `${preview.slice(0, 48)}…` : preview}`
+        : "";
+      if (existed && !addedSource) {
+        new Notice(
+          zh
+            ? `✓ “${entry.definition.word || target.word}” 已在生词本中`
+            : `✓ “${entry.definition.word || target.word}” is already in your vocabulary`,
+          2800
+        );
+      } else if (existed && addedSource) {
+        new Notice(
+          zh
+            ? `✓ 已为 “${entry.definition.word || target.word}” 补充新语境`
+            : `✓ Added new context to “${entry.definition.word || target.word}”`,
+          3000
+        );
+      } else {
+        new Notice(
+          zh
+            ? `✓ 已收藏 “${entry.definition.word || target.word}”${summary}`
+            : `✓ Saved “${entry.definition.word || target.word}”${summary}`,
+          3500
+        );
+      }
+    } catch (err) {
+      loading?.hide();
+      const msg = err instanceof Error ? err.message : String(err);
+      new Notice(zh ? `收藏失败：${msg}` : `Save failed: ${msg}`, 4000);
+    }
+  }
+
+  private openSelectionModal(editor: Editor, view: MarkdownView | null): void {
+    const ctx = this.getEditorWordContext(editor, view);
+    const selected = ctx?.word ?? "";
+
+    new AddWordModal(this.app, this.store, {
+      word: selected,
+      sentence: ctx?.sentence ?? "",
+      articleId: ctx?.articleId ?? "",
+      title: ctx?.title ?? "",
+      blockId: ctx?.blockId ?? "",
+      autoLookup: Boolean(selected && this.store.settings.aiApiKey.trim()),
+    }).open();
+  }
+
+  async activateVocabView(): Promise<void> {
+    const { workspace } = this.app;
+    let leaf: WorkspaceLeaf | null = workspace.getLeavesOfType(VIEW_TYPE_VOCAB)[0] ?? null;
+    if (!leaf) {
+      leaf = workspace.getLeaf("tab");
+      await leaf.setViewState({ type: VIEW_TYPE_VOCAB, active: true });
+    }
+    workspace.revealLeaf(leaf);
+  }
+}
+
+function extractCleanBlockText(el: HTMLElement): string {
+  const clone = el.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll("rt").forEach((rt) => rt.remove());
+  return clone.textContent ?? "";
+}
+
+function extractWordAtCursor(line: string, ch: number): string {
+  if (!line) return "";
+  const isWordChar = (c: string) => /[A-Za-z'-]/.test(c);
+  let idx = Math.min(Math.max(ch, 0), Math.max(0, line.length - 1));
+  if (!isWordChar(line[idx]) && idx > 0 && isWordChar(line[idx - 1])) {
+    idx -= 1;
+  }
+  if (!isWordChar(line[idx])) return "";
+  let start = idx;
+  let end = idx;
+  while (start > 0 && isWordChar(line[start - 1])) start--;
+  while (end < line.length && isWordChar(line[end])) end++;
+  const raw = line.slice(start, end).replace(/^['-]+|['-]+$/g, "");
+  return /[A-Za-z]/.test(raw) ? raw : "";
+}
+
+function stripMarkdown(text: string): string {
+  return text
+    .replace(/^#+\s+/, "")
+    .replace(/^[-*+]\s+/, "")
+    .replace(/^>\s+/, "")
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
+    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/_([^_]+)_/g, "$1")
+    .replace(/~~([^~]+)~~/g, "$1")
+    .replace(/==([^=]+)==/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractSentence(line: string, target: string): string {
+  const clean = stripMarkdown(line);
+  if (!clean) return "";
+  if (clean.length <= 220) return clean;
+  const parts = clean.split(/(?<=[.!?。！？])\s+/);
+  if (target) {
+    const lower = target.toLowerCase();
+    const found = parts.find((p) => p.toLowerCase().includes(lower));
+    if (found) return found.trim();
+  }
+  return clean.slice(0, 220);
+}
