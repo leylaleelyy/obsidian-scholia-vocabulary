@@ -1,5 +1,5 @@
 import { App, Modal, Notice, Platform } from "obsidian";
-import { lookupDefinition } from "./ai";
+import { isAIConfigured, lookupDefinition } from "./ai";
 import { createTranslator } from "./i18n";
 import { WordSource } from "./model";
 import { VocabStore } from "./store";
@@ -75,7 +75,7 @@ export class AddWordModal extends Modal {
     });
     saveBtn.addEventListener("click", () => void this.saveWord());
 
-    if (this.initial.autoLookup && this.initial.word?.trim() && this.store.settings.aiApiKey.trim()) {
+    if (this.initial.autoLookup && this.initial.word?.trim() && isAIConfigured(this.store.getAIConfig())) {
       void this.runLookup();
     } else if (!Platform.isMobile) {
       window.setTimeout(() => this.wordInput.focus(), 40);
@@ -117,11 +117,12 @@ export class AddWordModal extends Modal {
     if (!word) return;
 
     const s = this.store.settings;
-    if (!s.aiApiKey.trim()) {
+    const aiConfig = this.store.getAIConfig();
+    if (!isAIConfigured(aiConfig)) {
       new Notice(
         s.lang === "zh"
-          ? "请先在插件设置中填写 AI API Key，或手动填写释义。"
-          : "Configure an AI API key in settings, or enter the definition manually."
+          ? "请先在插件设置中配置 AI 模型（如 DeepSeek / Gemini / OpenAI / Claude / Ollama），或手动填写释义。"
+          : "Configure an AI provider in settings (e.g. DeepSeek, Gemini, OpenAI, Claude, Ollama), or enter the definition manually."
       );
       return;
     }
@@ -129,13 +130,7 @@ export class AddWordModal extends Modal {
     this.lookupBtn.disabled = true;
     this.lookupBtn.textContent = t("add.lookingUp");
     try {
-      const def = await lookupDefinition(word, this.sentenceInput.value.trim(), {
-        provider: s.aiProvider,
-        apiKey: s.aiApiKey,
-        baseUrl: s.aiBaseUrl,
-        model: s.aiModel,
-        nativeLanguage: s.nativeLanguage,
-      });
+      const def = await lookupDefinition(word, this.sentenceInput.value.trim(), aiConfig);
       if (def.word) this.wordInput.value = def.word;
       if (def.partOfSpeech) this.posInput.value = def.partOfSpeech;
       if (def.pronunciation) this.ipaInput.value = def.pronunciation;

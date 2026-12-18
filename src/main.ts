@@ -1,6 +1,11 @@
 import { Editor, MarkdownView, Menu, Notice, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import { AddWordModal } from "./addWordModal";
-import { analyzeWordWise, lookupBestDefinition } from "./ai";
+import {
+  analyzeWordWise,
+  formatAIProviderLabel,
+  isAIConfigured,
+  lookupBestDefinition,
+} from "./ai";
 import { SoundFX } from "./audio";
 import {
   createEditorHighlightExtension,
@@ -234,36 +239,34 @@ export default class ScholiaVocabularyPlugin extends Plugin {
       return;
     }
     const s = this.store.settings;
-    if (!s.aiApiKey.trim()) {
+    const aiConfig = this.store.getAIConfig();
+    if (!isAIConfigured(aiConfig)) {
       new Notice(
         zh
-          ? "AI 扫描超纲词需要在插件设置中配置 AI API Key（生词本内的词无需 Key 已自动显示行间释义）。"
-          : "Configure an AI API key in settings to scan unfamiliar words (saved words already show Word Wise offline).",
+          ? "AI 扫描超纲词需要在插件设置中配置 AI 模型与 API Key（本地 Ollama 无需 Key；生词本内的词无需配置已自动显示行间释义）。"
+          : "Configure an AI model/API key in settings to scan unfamiliar words (Ollama needs no key; saved words already show Word Wise offline).",
         4500
       );
       return;
     }
+    const modelLabel = formatAIProviderLabel(aiConfig);
     const loading = new Notice(
-      zh ? `正在用 AI 扫描 “${file.basename}” 的难词…` : `Analyzing “${file.basename}” for Word Wise…`,
+      zh
+        ? `正在用 ${modelLabel} 扫描 “${file.basename}” 的难词…`
+        : `Analyzing “${file.basename}” with ${modelLabel}…`,
       0
     );
     try {
       const content = await this.app.vault.cachedRead(file);
       const preferNative = s.wordWiseLang !== "english";
-      const items = await analyzeWordWise(content, s.wordWiseLevel, preferNative, {
-        provider: s.aiProvider,
-        apiKey: s.aiApiKey,
-        baseUrl: s.aiBaseUrl,
-        model: s.aiModel,
-        nativeLanguage: s.nativeLanguage,
-      });
+      const items = await analyzeWordWise(content, s.wordWiseLevel, preferNative, aiConfig);
       if (!s.wordWiseEnabled) s.wordWiseEnabled = true;
       await this.store.setWordWiseForNote(file.path, items);
       loading.hide();
       new Notice(
         zh
-          ? `✓ Word Wise 已为本文标注 ${items.length} 个超纲难词`
-          : `✓ Word Wise annotated ${items.length} words in this note`,
+          ? `✓ Word Wise (${modelLabel}) 已为本文标注 ${items.length} 个超纲难词`
+          : `✓ Word Wise (${modelLabel}) annotated ${items.length} words in this note`,
         3200
       );
     } catch (err) {
@@ -388,8 +391,10 @@ export default class ScholiaVocabularyPlugin extends Plugin {
   }): Promise<void> {
     const zh = this.store.settings.lang === "zh";
     const existing = this.store.findByWord(target.word);
+    const aiConfig = this.store.getAIConfig();
+    const aiReady = isAIConfigured(aiConfig);
     const hasRichDef = Boolean(
-      existing && existing.definition.english && (existing.definition.native || !this.store.settings.aiApiKey.trim())
+      existing && existing.definition.english && (existing.definition.native || !aiReady)
     );
 
     const loading = hasRichDef
@@ -400,17 +405,10 @@ export default class ScholiaVocabularyPlugin extends Plugin {
         );
 
     try {
-      const s = this.store.settings;
       const definition = hasRichDef
         ? existing!.definition
         : (
-            await lookupBestDefinition(target.word, target.sentence, {
-              provider: s.aiProvider,
-              apiKey: s.aiApiKey,
-              baseUrl: s.aiBaseUrl,
-              model: s.aiModel,
-              nativeLanguage: s.nativeLanguage,
-            })
+            await lookupBestDefinition(target.word, target.sentence, aiConfig)
           ).definition;
 
       const { entry, existed, addedSource } = await this.store.upsertWord(
@@ -473,7 +471,7 @@ export default class ScholiaVocabularyPlugin extends Plugin {
       articleId: ctx?.articleId ?? "",
       title: ctx?.title ?? "",
       blockId: ctx?.blockId ?? "",
-      autoLookup: Boolean(selected && this.store.settings.aiApiKey.trim()),
+      autoLookup: Boolean(selected && isAIConfigured(this.store.getAIConfig())),
     }).open();
   }
 

@@ -6,7 +6,7 @@ An editorial, context-first vocabulary notebook, **Word Wise** inline gloss read
 
 - **One-Click Silent Save (Editor & Reading View)**
   - Right-click any word (no selection needed) → **⚡ Quick save** (`⚡ 一键收藏`), or run the `One-click save word at cursor / selection` command (bind a hotkey such as `Cmd+Shift+S`).
-  - Automatically captures the clean context sentence (Markdown stripped), source note path, and line number, then looks up IPA, part of speech, and meaning via your configured AI provider (OpenAI-compatible or Anthropic Claude) or falls back to a free public English dictionary API.
+  - Automatically captures the clean context sentence (Markdown stripped), source note path, and line number, then looks up IPA, part of speech, and meaning via your configured AI provider (DeepSeek, Google Gemini, OpenAI, Anthropic Claude, OpenRouter, Qwen, Zhipu GLM, Moonshot Kimi, Volcengine Doubao, xAI Grok, Groq, SiliconFlow, local Ollama, or any custom OpenAI-compatible endpoint) or falls back to a free public English dictionary API.
 - **In-Note Saved-Word Highlighting**
   - Saved words are highlighted across both **Live Preview / Source Editor** and **Reading View** (`new`/`familiar` in warm terracotta, `mastered` in subtle sage dashed underline), with hover tooltips showing pronunciation and meaning.
 - **Word Wise Inline Glosses**
@@ -29,7 +29,7 @@ An editorial, context-first vocabulary notebook, **Word Wise** inline gloss read
 This plugin works offline except for word lookups:
 
 - **Free dictionary fallback** — when no AI provider is configured, the selected word is sent to [Free Dictionary API](https://dictionaryapi.dev/) (`api.dictionaryapi.dev`) to fetch pronunciation and meaning.
-- **AI provider (optional)** — if you configure one, the selected word, its context sentence, and (for *Word Wise: Analyze current note with AI*) the text of the current note are sent to the endpoint you set (OpenAI-compatible or Anthropic). This requires your own account and API key with that provider, and usage may be billed by them.
+- **AI provider (optional)** — if you configure one, the selected word, its context sentence, and (for *Word Wise: Analyze current note with AI*) the text of the current note are sent to the endpoint you set (DeepSeek, Google Gemini, OpenAI, Anthropic Claude, OpenRouter, Qwen, Zhipu GLM, Moonshot Kimi, Volcengine Doubao, xAI Grok, Groq, SiliconFlow, local Ollama, or a custom OpenAI-compatible endpoint). Cloud providers require your own account and API key, and usage may be billed by them; Ollama runs locally without a key.
 - Your API key is stored locally in the plugin's `data.json` inside your vault and is only sent to the endpoint you configured.
 - Pronunciation uses your device's built-in speech synthesis; no audio is downloaded.
 - No telemetry or analytics are collected.

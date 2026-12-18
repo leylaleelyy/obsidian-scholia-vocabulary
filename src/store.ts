@@ -1,5 +1,5 @@
 import { App, normalizePath, Notice, TFile } from "obsidian";
-import { AIProvider } from "./ai";
+import { AIConfig, AIProvider, AIProviderProfile, getAIProviderPreset } from "./ai";
 import { UILang } from "./i18n";
 import {
   Accent,
@@ -38,6 +38,7 @@ export interface PluginSettings {
   aiApiKey: string;
   aiBaseUrl: string;
   aiModel: string;
+  aiProfiles?: Partial<Record<AIProvider, AIProviderProfile>>;
   nativeLanguage: string;
 }
 
@@ -55,6 +56,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   aiApiKey: "",
   aiBaseUrl: "https://api.openai.com/v1",
   aiModel: "gpt-4o-mini",
+  aiProfiles: {},
   nativeLanguage: "Chinese",
 };
 
@@ -80,9 +82,51 @@ export class VocabStore {
 
   async load(): Promise<void> {
     const raw = (await this.loadRaw()) as Partial<PersistedData> | null;
-    this.settings = { ...DEFAULT_SETTINGS, ...(raw?.settings ?? {}) };
+    this.settings = {
+      ...DEFAULT_SETTINGS,
+      ...(raw?.settings ?? {}),
+      aiProfiles: { ...(raw?.settings?.aiProfiles ?? {}) },
+    };
     this.entries = Array.isArray(raw?.vocabulary) ? raw.vocabulary : [];
     this.wordWiseCache = raw?.wordWiseCache ?? {};
+  }
+
+  getAIConfig(): AIConfig {
+    const s = this.settings;
+    return {
+      provider: s.aiProvider,
+      apiKey: s.aiApiKey,
+      baseUrl: s.aiBaseUrl,
+      model: s.aiModel,
+      nativeLanguage: s.nativeLanguage,
+    };
+  }
+
+  syncCurrentAIProfile(): void {
+    const s = this.settings;
+    if (!s.aiProfiles) s.aiProfiles = {};
+    s.aiProfiles[s.aiProvider] = {
+      apiKey: s.aiApiKey,
+      baseUrl: s.aiBaseUrl,
+      model: s.aiModel,
+    };
+  }
+
+  switchAIProvider(nextProvider: AIProvider): void {
+    const s = this.settings;
+    if (!s.aiProfiles) s.aiProfiles = {};
+    // Persist current provider settings before switching
+    s.aiProfiles[s.aiProvider] = {
+      apiKey: s.aiApiKey,
+      baseUrl: s.aiBaseUrl,
+      model: s.aiModel,
+    };
+    const preset = getAIProviderPreset(nextProvider);
+    const saved = s.aiProfiles[nextProvider];
+    s.aiProvider = preset.id;
+    s.aiApiKey = saved?.apiKey ?? "";
+    s.aiBaseUrl = saved?.baseUrl?.trim() || preset.defaultBaseUrl;
+    s.aiModel = saved?.model?.trim() || preset.defaultModel;
   }
 
   async save(): Promise<void> {
