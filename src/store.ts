@@ -201,6 +201,36 @@ export class VocabStore {
     return entry;
   }
 
+  /**
+   * A note was renamed or moved: point its sources at the new path. A source title that was
+   * just the old file name follows the new name; a custom title is left alone.
+   */
+  async renameArticle(oldPath: string, newPath: string): Promise<number> {
+    const baseOf = (p: string) => (p.split("/").pop() ?? p).replace(/\.md$/i, "");
+    const strip = (t: string) => t.replace(/^\d{4}-\d{2}-\d{2}\s+/, "");
+    const oldBase = baseOf(oldPath);
+    let changed = 0;
+    for (const entry of this.entries) {
+      for (const source of entry.sources) {
+        if (source.articleId !== oldPath) continue;
+        source.articleId = newPath;
+        const title = source.title.trim();
+        if (title === oldBase || (title && strip(oldBase).startsWith(strip(title)))) source.title = baseOf(newPath);
+        changed += 1;
+      }
+    }
+    if (changed) {
+      for (const [path, items] of Object.entries(this.wordWiseCache)) {
+        if (path === oldPath) {
+          this.wordWiseCache[newPath] = items;
+          delete this.wordWiseCache[path];
+        }
+      }
+      await this.save();
+    }
+    return changed;
+  }
+
   async recordReview(grade: ReviewGrade, id: string): Promise<VocabularyEntry | null> {
     const idx = this.entries.findIndex((e) => e.id === id);
     if (idx < 0) return null;
@@ -254,6 +284,9 @@ export class VocabStore {
         createdAt: typeof obj.createdAt === "number" ? obj.createdAt : Date.now(),
         updatedAt: typeof obj.updatedAt === "number" ? obj.updatedAt : Date.now(),
         memory: obj.memory,
+        ...(Array.isArray(obj.tags) && obj.tags.length
+          ? { tags: obj.tags.filter((t: unknown): t is string => typeof t === "string" && t.trim() !== "") }
+          : {}),
       };
       if (existingIdx >= 0) {
         this.entries[existingIdx] = normalized;

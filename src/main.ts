@@ -1,4 +1,4 @@
-import { Editor, MarkdownView, Menu, Notice, Plugin, WorkspaceLeaf } from "obsidian";
+import { Editor, MarkdownView, Menu, Notice, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import { AddWordModal } from "./addWordModal";
 import { analyzeWordWise, lookupBestDefinition } from "./ai";
 import { SoundFX } from "./audio";
@@ -26,6 +26,13 @@ export default class ScholiaVocabularyPlugin extends Plugin {
     SoundFX.enabled = this.store.settings.soundEnabled;
 
     this.registerView(VIEW_TYPE_VOCAB, (leaf) => new VocabItemView(leaf, this.store));
+
+    // Keep "where I saw this word" links working when notes are renamed or moved.
+    this.registerEvent(
+      this.app.vault.on("rename", (file, oldPath) => {
+        if (file instanceof TFile) void this.store.renameArticle(oldPath, file.path);
+      })
+    );
 
     // Left ribbon icon
     this.addRibbonIcon("book-open", "Scholia Vocabulary", () => {

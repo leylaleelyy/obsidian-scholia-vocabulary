@@ -45,6 +45,8 @@ export interface VocabularyEntry {
   createdAt: number;
   updatedAt: number;
   memory?: MemoryState;
+  /** Free-form labels (e.g. a study track or topic carried over from another tool). */
+  tags?: string[];
 }
 
 export const EBBINGHAUS_STAGES = [0.5, 1, 3, 7, 15, 30, 60] as const;
