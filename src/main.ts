@@ -20,6 +20,8 @@ import { VIEW_TYPE_VOCAB, VocabItemView } from "./vocabView";
 
 export default class ScholiaVocabularyPlugin extends Plugin {
   store!: VocabStore;
+  private scanningWordWise = false;
+  private updateScanStatusBar?: () => void;
 
   async onload(): Promise<void> {
     this.store = new VocabStore(
@@ -42,6 +44,9 @@ export default class ScholiaVocabularyPlugin extends Plugin {
     // Left ribbon icon
     this.addRibbonIcon("book-open", "Scholia Vocabulary", () => {
       void this.activateVocabView();
+    });
+    this.addRibbonIcon("sparkles", "Word Wise: Scan current note with AI", () => {
+      void this.analyzeCurrentNoteWordWise();
     });
 
     // Commands
@@ -212,6 +217,35 @@ export default class ScholiaVocabularyPlugin extends Plugin {
       void this.toggleWordWise();
     });
 
+    // Status bar Word Wise one-click AI scan button
+    const scanStatusBtn = this.addStatusBarItem();
+    scanStatusBtn.addClass("sv-status-ww-scan");
+    const renderScanStatus = () => {
+      const zh = this.store.settings.lang === "zh";
+      scanStatusBtn.setText(
+        this.scanningWordWise
+          ? zh
+            ? "⏳ 扫描中…"
+            : "⏳ Scanning…"
+          : zh
+          ? "✨ 扫描难词"
+          : "✨ Scan"
+      );
+      scanStatusBtn.toggleClass("is-scanning", this.scanningWordWise);
+      scanStatusBtn.setAttribute(
+        "aria-label",
+        zh
+          ? "一键用 AI 扫描当前笔记的难词并显示行间释义"
+          : "One-click AI scan for difficult words in current note (Word Wise)"
+      );
+    };
+    this.updateScanStatusBar = renderScanStatus;
+    renderScanStatus();
+    this.register(this.store.subscribe(renderScanStatus));
+    this.registerDomEvent(scanStatusBtn, "click", () => {
+      void this.analyzeCurrentNoteWordWise();
+    });
+
     this.addSettingTab(new ScholiaSettingTab(this.app, this, this.store));
   }
 
@@ -232,6 +266,7 @@ export default class ScholiaVocabularyPlugin extends Plugin {
   }
 
   private async analyzeCurrentNoteWordWise(): Promise<void> {
+    if (this.scanningWordWise) return;
     const zh = this.store.settings.lang === "zh";
     const file = this.app.workspace.getActiveFile();
     if (!file) {
@@ -249,6 +284,8 @@ export default class ScholiaVocabularyPlugin extends Plugin {
       );
       return;
     }
+    this.scanningWordWise = true;
+    this.updateScanStatusBar?.();
     const modelLabel = formatAIProviderLabel(aiConfig);
     const loading = new Notice(
       zh
@@ -273,6 +310,9 @@ export default class ScholiaVocabularyPlugin extends Plugin {
       loading.hide();
       const msg = err instanceof Error ? err.message : String(err);
       new Notice(zh ? `Word Wise 扫描失败：${msg}` : `Word Wise failed: ${msg}`, 4000);
+    } finally {
+      this.scanningWordWise = false;
+      this.updateScanStatusBar?.();
     }
   }
 

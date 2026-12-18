@@ -3745,6 +3745,10 @@ var VocabItemView = class extends import_obsidian7.ItemView {
 
 // src/main.ts
 var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
+  constructor() {
+    super(...arguments);
+    this.scanningWordWise = false;
+  }
   async onload() {
     this.store = new VocabStore(
       this.app,
@@ -3761,6 +3765,9 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
     );
     this.addRibbonIcon("book-open", "Scholia Vocabulary", () => {
       void this.activateVocabView();
+    });
+    this.addRibbonIcon("sparkles", "Word Wise: Scan current note with AI", () => {
+      void this.analyzeCurrentNoteWordWise();
     });
     this.addCommand({
       id: "open-vocabulary-notebook",
@@ -3892,6 +3899,25 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
     this.registerDomEvent(statusBarItem, "click", () => {
       void this.toggleWordWise();
     });
+    const scanStatusBtn = this.addStatusBarItem();
+    scanStatusBtn.addClass("sv-status-ww-scan");
+    const renderScanStatus = () => {
+      const zh = this.store.settings.lang === "zh";
+      scanStatusBtn.setText(
+        this.scanningWordWise ? zh ? "\u23F3 \u626B\u63CF\u4E2D\u2026" : "\u23F3 Scanning\u2026" : zh ? "\u2728 \u626B\u63CF\u96BE\u8BCD" : "\u2728 Scan"
+      );
+      scanStatusBtn.toggleClass("is-scanning", this.scanningWordWise);
+      scanStatusBtn.setAttribute(
+        "aria-label",
+        zh ? "\u4E00\u952E\u7528 AI \u626B\u63CF\u5F53\u524D\u7B14\u8BB0\u7684\u96BE\u8BCD\u5E76\u663E\u793A\u884C\u95F4\u91CA\u4E49" : "One-click AI scan for difficult words in current note (Word Wise)"
+      );
+    };
+    this.updateScanStatusBar = renderScanStatus;
+    renderScanStatus();
+    this.register(this.store.subscribe(renderScanStatus));
+    this.registerDomEvent(scanStatusBtn, "click", () => {
+      void this.analyzeCurrentNoteWordWise();
+    });
     this.addSettingTab(new ScholiaSettingTab(this.app, this, this.store));
   }
   async toggleWordWise() {
@@ -3904,6 +3930,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
     );
   }
   async analyzeCurrentNoteWordWise() {
+    if (this.scanningWordWise) return;
     const zh = this.store.settings.lang === "zh";
     const file = this.app.workspace.getActiveFile();
     if (!file) {
@@ -3919,6 +3946,8 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
       );
       return;
     }
+    this.scanningWordWise = true;
+    this.updateScanStatusBar?.();
     const modelLabel = formatAIProviderLabel(aiConfig);
     const loading = new import_obsidian8.Notice(
       zh ? `\u6B63\u5728\u7528 ${modelLabel} \u626B\u63CF \u201C${file.basename}\u201D \u7684\u96BE\u8BCD\u2026` : `Analyzing \u201C${file.basename}\u201D with ${modelLabel}\u2026`,
@@ -3939,6 +3968,9 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
       loading.hide();
       const msg = err instanceof Error ? err.message : String(err);
       new import_obsidian8.Notice(zh ? `Word Wise \u626B\u63CF\u5931\u8D25\uFF1A${msg}` : `Word Wise failed: ${msg}`, 4e3);
+    } finally {
+      this.scanningWordWise = false;
+      this.updateScanStatusBar?.();
     }
   }
   async clearCurrentNoteWordWise() {
