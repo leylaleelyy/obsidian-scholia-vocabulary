@@ -1,4 +1,4 @@
-import { App, Modal, setIcon } from "obsidian";
+import { App, Modal, Platform, setIcon } from "obsidian";
 import { SoundFX, Speech } from "./audio";
 import { createTranslator } from "./i18n";
 import { displayWord, pickForPractice, retention, VocabularyEntry } from "./model";
@@ -138,11 +138,14 @@ export class PracticeModal extends Modal {
     if (this.session.total > 0 && !this.session.finished) {
       const modes: PracticeMode[] = ["mixed", "cloze", "recall", "compose", "listen", "dictation", "flashcard"];
       const switcher = header.createDiv({ cls: "sv-mode-switcher" });
+      let activeBtn: HTMLButtonElement | null = null;
       for (const m of modes) {
+        const isActive = this.session.mode === m;
         const btn = switcher.createEl("button", {
-          cls: `sv-mode-btn ${this.session.mode === m ? "is-active" : ""}`,
+          cls: `sv-mode-btn ${isActive ? "is-active" : ""}`,
           text: t(`practice.mode.${m}`),
         });
+        if (isActive) activeBtn = btn;
         btn.addEventListener("click", () => {
           if (this.session.mode === m) return;
           SoundFX.playTap();
@@ -150,6 +153,12 @@ export class PracticeModal extends Modal {
           this.session.cardRevealed = false;
           this.render();
         });
+      }
+      if (activeBtn) {
+        const targetBtn = activeBtn;
+        window.requestAnimationFrame(() =>
+          targetBtn.scrollIntoView({ inline: "nearest", block: "nearest" })
+        );
       }
     }
 
@@ -399,6 +408,19 @@ export class PracticeModal extends Modal {
       const ans = card.createDiv({ cls: "sv-flashcard-answer" });
       if (d.native) ans.createDiv({ cls: "sv-answer-native", text: d.native });
       if (d.english) ans.createDiv({ cls: "sv-answer-english", text: d.english });
+      if (d.collocations || d.tip) {
+        const notes = ans.createDiv({ cls: "sv-phrase-notes sv-flashcard-notes" });
+        if (d.collocations) {
+          const row = notes.createDiv({ cls: "sv-phrase-note" });
+          row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
+          row.createSpan({ text: this.cleanBreakText(d.collocations) });
+        }
+        if (d.tip) {
+          const row = notes.createDiv({ cls: "sv-phrase-note" });
+          row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.tip") });
+          row.createSpan({ text: this.cleanBreakText(d.tip) });
+        }
+      }
     } else {
       card.createDiv({ cls: "sv-tap-hint", text: t("practice.tapToReveal") });
       card.addEventListener("click", () => {
@@ -426,14 +448,27 @@ export class PracticeModal extends Modal {
     if (revealed && d.collocations) {
       const row = box.createDiv({ cls: "sv-phrase-note" });
       row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
-      row.createSpan({ text: d.collocations });
+      row.createSpan({ text: this.cleanBreakText(d.collocations) });
     }
     if (d.tip) {
       const row = box.createDiv({ cls: "sv-phrase-note" });
       row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.tip") });
-      row.createSpan({ text: revealed ? d.tip : maskPhraseHint(d.tip, entry) });
+      row.createSpan({ text: this.cleanBreakText(revealed ? d.tip : maskPhraseHint(d.tip, entry)) });
     }
     if (!box.childElementCount) box.remove();
+  }
+
+  private cleanBreakText(text: string): string {
+    return text.replace(/\s*<br\s*\/?>\s*/gi, "\n");
+  }
+
+  private bindMobileInputScroll(el: HTMLElement): void {
+    if (!Platform.isMobile) return;
+    el.addEventListener("focus", () => {
+      window.setTimeout(() => {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+      }, 260);
+    });
   }
 
   // MARK: Cloze in context
@@ -519,7 +554,7 @@ export class PracticeModal extends Modal {
     if (d.collocations) {
       const row = card.createDiv({ cls: "sv-phrase-note" });
       row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
-      row.createSpan({ text: d.collocations });
+      row.createSpan({ text: this.cleanBreakText(d.collocations) });
     }
 
     const area = stage.createEl("textarea", { cls: "sv-compose-input", attr: { rows: "3", placeholder: t("practice.compose.placeholder") } });
@@ -527,7 +562,8 @@ export class PracticeModal extends Modal {
     area.spellcheck = true;
     area.disabled = revealed;
     area.addEventListener("input", () => { this.session.composeText = area.value; });
-    if (!revealed) window.setTimeout(() => area.focus(), 40);
+    this.bindMobileInputScroll(area);
+    if (!revealed && !Platform.isMobile) window.setTimeout(() => area.focus(), 40);
 
     if (revealed) {
       const refs = entry.sources.filter((s) => s.sentence && s.title !== "我的例句").slice(0, 2);
@@ -537,7 +573,7 @@ export class PracticeModal extends Modal {
       if (d.tip) {
         const row = box.createDiv({ cls: "sv-phrase-note" });
         row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.tip") });
-        row.createSpan({ text: d.tip });
+        row.createSpan({ text: this.cleanBreakText(d.tip) });
       }
       if (this.session.composeText.trim()) box.createDiv({ cls: "sv-muted-sm", text: t("practice.compose.saved") });
     }
@@ -563,7 +599,8 @@ export class PracticeModal extends Modal {
         void this.submitDictation();
       }
     });
-    if (!disabled) window.setTimeout(() => input.focus(), 40);
+    this.bindMobileInputScroll(input);
+    if (!disabled && !Platform.isMobile) window.setTimeout(() => input.focus(), 40);
     void t;
   }
 
@@ -694,7 +731,8 @@ export class PracticeModal extends Modal {
       }
     });
 
-    if (!checked) {
+    this.bindMobileInputScroll(input);
+    if (!checked && !Platform.isMobile) {
       window.setTimeout(() => input.focus(), 40);
     }
   }
@@ -772,17 +810,18 @@ export class PracticeModal extends Modal {
     } else if (SELF_RATED_KINDS.includes(kind)) {
       if (this.session.cardRevealed) {
         const row = dock.createDiv({ cls: "sv-flashcard-rates" });
+        const suffix = (n: number) => (Platform.isMobile ? "" : ` (${n})`);
         const b1 = row.createEl("button", {
           cls: "sv-btn sv-rate-again",
-          text: `✕ ${t("practice.forgot")} (1)`,
+          text: `✕ ${t("practice.forgot")}${suffix(1)}`,
         });
         const b2 = row.createEl("button", {
           cls: "sv-btn sv-rate-hard",
-          text: `? ${t("practice.hard")} (2)`,
+          text: `? ${t("practice.hard")}${suffix(2)}`,
         });
         const b3 = row.createEl("button", {
           cls: "sv-btn sv-rate-good",
-          text: `✓ ${t("practice.know")} (3)`,
+          text: `✓ ${t("practice.know")}${suffix(3)}`,
         });
         b1.addEventListener("click", () => void this.rateCard("again"));
         b2.addEventListener("click", () => void this.rateCard("hard"));

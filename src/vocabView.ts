@@ -317,12 +317,12 @@ export class VocabItemView extends ItemView {
       if (d.collocations) {
         const row = notes.createDiv({ cls: "sv-wc-note" });
         row.createSpan({ cls: "sv-wc-note-label", text: this.store.settings.lang === "zh" ? "搭配" : "Collocations" });
-        row.createSpan({ text: d.collocations });
+        row.createSpan({ text: d.collocations.replace(/\s*<br\s*\/?>\s*/gi, "\n") });
       }
       if (d.tip) {
         const row = notes.createDiv({ cls: "sv-wc-note" });
         row.createSpan({ cls: "sv-wc-note-label", text: this.store.settings.lang === "zh" ? "提示" : "Tip" });
-        row.createSpan({ text: d.tip });
+        row.createSpan({ text: d.tip.replace(/\s*<br\s*\/?>\s*/gi, "\n") });
       }
     }
     if (display !== "english" && d.native) {

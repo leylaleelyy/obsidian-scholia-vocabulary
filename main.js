@@ -392,14 +392,21 @@ var AddWordModal = class extends import_obsidian2.Modal {
     saveBtn.addEventListener("click", () => void this.saveWord());
     if (this.initial.autoLookup && this.initial.word?.trim() && this.store.settings.aiApiKey.trim()) {
       void this.runLookup();
-    } else {
+    } else if (!import_obsidian2.Platform.isMobile) {
       window.setTimeout(() => this.wordInput.focus(), 40);
     }
+  }
+  bindMobileScroll(el) {
+    if (!import_obsidian2.Platform.isMobile) return;
+    el.addEventListener("focus", () => {
+      window.setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 260);
+    });
   }
   addInput(parent, label, value) {
     const field = parent.createDiv({ cls: "sv-field" });
     field.createEl("label", { text: label, cls: "sv-field-label" });
     const input = field.createEl("input", { type: "text", cls: "sv-field-input", value });
+    this.bindMobileScroll(input);
     return input;
   }
   addTextarea(parent, label, value, rows) {
@@ -407,6 +414,7 @@ var AddWordModal = class extends import_obsidian2.Modal {
     field.createEl("label", { text: label, cls: "sv-field-label" });
     const area = field.createEl("textarea", { cls: "sv-field-textarea", value });
     area.rows = rows;
+    this.bindMobileScroll(area);
     return area;
   }
   async runLookup() {
@@ -1561,11 +1569,14 @@ var PracticeModal = class extends import_obsidian4.Modal {
     if (this.session.total > 0 && !this.session.finished) {
       const modes = ["mixed", "cloze", "recall", "compose", "listen", "dictation", "flashcard"];
       const switcher = header.createDiv({ cls: "sv-mode-switcher" });
+      let activeBtn = null;
       for (const m of modes) {
+        const isActive = this.session.mode === m;
         const btn = switcher.createEl("button", {
-          cls: `sv-mode-btn ${this.session.mode === m ? "is-active" : ""}`,
+          cls: `sv-mode-btn ${isActive ? "is-active" : ""}`,
           text: t(`practice.mode.${m}`)
         });
+        if (isActive) activeBtn = btn;
         btn.addEventListener("click", () => {
           if (this.session.mode === m) return;
           SoundFX.playTap();
@@ -1573,6 +1584,12 @@ var PracticeModal = class extends import_obsidian4.Modal {
           this.session.cardRevealed = false;
           this.render();
         });
+      }
+      if (activeBtn) {
+        const targetBtn = activeBtn;
+        window.requestAnimationFrame(
+          () => targetBtn.scrollIntoView({ inline: "nearest", block: "nearest" })
+        );
       }
     }
     const right = header.createDiv({ cls: "sv-p-header-right" });
@@ -1775,6 +1792,19 @@ var PracticeModal = class extends import_obsidian4.Modal {
       const ans = card.createDiv({ cls: "sv-flashcard-answer" });
       if (d.native) ans.createDiv({ cls: "sv-answer-native", text: d.native });
       if (d.english) ans.createDiv({ cls: "sv-answer-english", text: d.english });
+      if (d.collocations || d.tip) {
+        const notes = ans.createDiv({ cls: "sv-phrase-notes sv-flashcard-notes" });
+        if (d.collocations) {
+          const row = notes.createDiv({ cls: "sv-phrase-note" });
+          row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
+          row.createSpan({ text: this.cleanBreakText(d.collocations) });
+        }
+        if (d.tip) {
+          const row = notes.createDiv({ cls: "sv-phrase-note" });
+          row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.tip") });
+          row.createSpan({ text: this.cleanBreakText(d.tip) });
+        }
+      }
     } else {
       card.createDiv({ cls: "sv-tap-hint", text: t("practice.tapToReveal") });
       card.addEventListener("click", () => {
@@ -1799,14 +1829,25 @@ var PracticeModal = class extends import_obsidian4.Modal {
     if (revealed && d.collocations) {
       const row = box.createDiv({ cls: "sv-phrase-note" });
       row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
-      row.createSpan({ text: d.collocations });
+      row.createSpan({ text: this.cleanBreakText(d.collocations) });
     }
     if (d.tip) {
       const row = box.createDiv({ cls: "sv-phrase-note" });
       row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.tip") });
-      row.createSpan({ text: revealed ? d.tip : maskPhraseHint(d.tip, entry) });
+      row.createSpan({ text: this.cleanBreakText(revealed ? d.tip : maskPhraseHint(d.tip, entry)) });
     }
     if (!box.childElementCount) box.remove();
+  }
+  cleanBreakText(text) {
+    return text.replace(/\s*<br\s*\/?>\s*/gi, "\n");
+  }
+  bindMobileInputScroll(el) {
+    if (!import_obsidian4.Platform.isMobile) return;
+    el.addEventListener("focus", () => {
+      window.setTimeout(() => {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+      }, 260);
+    });
   }
   // MARK: Cloze in context
   renderClozeStage(stage, entry, t) {
@@ -1883,7 +1924,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
     if (d.collocations) {
       const row = card.createDiv({ cls: "sv-phrase-note" });
       row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
-      row.createSpan({ text: d.collocations });
+      row.createSpan({ text: this.cleanBreakText(d.collocations) });
     }
     const area = stage.createEl("textarea", { cls: "sv-compose-input", attr: { rows: "3", placeholder: t("practice.compose.placeholder") } });
     area.value = this.session.composeText;
@@ -1892,7 +1933,8 @@ var PracticeModal = class extends import_obsidian4.Modal {
     area.addEventListener("input", () => {
       this.session.composeText = area.value;
     });
-    if (!revealed) window.setTimeout(() => area.focus(), 40);
+    this.bindMobileInputScroll(area);
+    if (!revealed && !import_obsidian4.Platform.isMobile) window.setTimeout(() => area.focus(), 40);
     if (revealed) {
       const refs = entry.sources.filter((s) => s.sentence && s.title !== "\u6211\u7684\u4F8B\u53E5").slice(0, 2);
       const box = stage.createDiv({ cls: "sv-card sv-compose-refs" });
@@ -1901,7 +1943,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
       if (d.tip) {
         const row = box.createDiv({ cls: "sv-phrase-note" });
         row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.tip") });
-        row.createSpan({ text: d.tip });
+        row.createSpan({ text: this.cleanBreakText(d.tip) });
       }
       if (this.session.composeText.trim()) box.createDiv({ cls: "sv-muted-sm", text: t("practice.compose.saved") });
     }
@@ -1926,7 +1968,8 @@ var PracticeModal = class extends import_obsidian4.Modal {
         void this.submitDictation();
       }
     });
-    if (!disabled) window.setTimeout(() => input.focus(), 40);
+    this.bindMobileInputScroll(input);
+    if (!disabled && !import_obsidian4.Platform.isMobile) window.setTimeout(() => input.focus(), 40);
   }
   // MARK: Dictation Stage (with SpellingDiff + Write Again loop)
   renderDictationStage(stage, entry, t) {
@@ -2037,7 +2080,8 @@ var PracticeModal = class extends import_obsidian4.Modal {
         void this.submitDictation();
       }
     });
-    if (!checked) {
+    this.bindMobileInputScroll(input);
+    if (!checked && !import_obsidian4.Platform.isMobile) {
       window.setTimeout(() => input.focus(), 40);
     }
   }
@@ -2106,17 +2150,18 @@ var PracticeModal = class extends import_obsidian4.Modal {
     } else if (SELF_RATED_KINDS.includes(kind)) {
       if (this.session.cardRevealed) {
         const row = dock.createDiv({ cls: "sv-flashcard-rates" });
+        const suffix = (n) => import_obsidian4.Platform.isMobile ? "" : ` (${n})`;
         const b1 = row.createEl("button", {
           cls: "sv-btn sv-rate-again",
-          text: `\u2715 ${t("practice.forgot")} (1)`
+          text: `\u2715 ${t("practice.forgot")}${suffix(1)}`
         });
         const b2 = row.createEl("button", {
           cls: "sv-btn sv-rate-hard",
-          text: `? ${t("practice.hard")} (2)`
+          text: `? ${t("practice.hard")}${suffix(2)}`
         });
         const b3 = row.createEl("button", {
           cls: "sv-btn sv-rate-good",
-          text: `\u2713 ${t("practice.know")} (3)`
+          text: `\u2713 ${t("practice.know")}${suffix(3)}`
         });
         b1.addEventListener("click", () => void this.rateCard("again"));
         b2.addEventListener("click", () => void this.rateCard("hard"));
@@ -2498,6 +2543,35 @@ var VocabStore = class {
     await this.save();
     return entry;
   }
+  /**
+   * A note was renamed or moved: point its sources at the new path. A source title that was
+   * just the old file name follows the new name; a custom title is left alone.
+   */
+  async renameArticle(oldPath, newPath) {
+    const baseOf = (p) => (p.split("/").pop() ?? p).replace(/\.md$/i, "");
+    const strip = (t) => t.replace(/^\d{4}-\d{2}-\d{2}\s+/, "");
+    const oldBase = baseOf(oldPath);
+    let changed = 0;
+    for (const entry of this.entries) {
+      for (const source of entry.sources) {
+        if (source.articleId !== oldPath) continue;
+        source.articleId = newPath;
+        const title = source.title.trim();
+        if (title === oldBase || title && strip(oldBase).startsWith(strip(title))) source.title = baseOf(newPath);
+        changed += 1;
+      }
+    }
+    if (changed) {
+      for (const [path, items] of Object.entries(this.wordWiseCache)) {
+        if (path === oldPath) {
+          this.wordWiseCache[newPath] = items;
+          delete this.wordWiseCache[path];
+        }
+      }
+      await this.save();
+    }
+    return changed;
+  }
   async recordReview(grade, id) {
     const idx = this.entries.findIndex((e) => e.id === id);
     if (idx < 0) return null;
@@ -2543,7 +2617,8 @@ var VocabStore = class {
         sources: Array.isArray(obj.sources) ? obj.sources : [],
         createdAt: typeof obj.createdAt === "number" ? obj.createdAt : Date.now(),
         updatedAt: typeof obj.updatedAt === "number" ? obj.updatedAt : Date.now(),
-        memory: obj.memory
+        memory: obj.memory,
+        ...Array.isArray(obj.tags) && obj.tags.length ? { tags: obj.tags.filter((t) => typeof t === "string" && t.trim() !== "") } : {}
       };
       if (existingIdx >= 0) {
         this.entries[existingIdx] = normalized;
@@ -3028,12 +3103,12 @@ var VocabItemView = class extends import_obsidian7.ItemView {
       if (d.collocations) {
         const row = notes.createDiv({ cls: "sv-wc-note" });
         row.createSpan({ cls: "sv-wc-note-label", text: this.store.settings.lang === "zh" ? "\u642D\u914D" : "Collocations" });
-        row.createSpan({ text: d.collocations });
+        row.createSpan({ text: d.collocations.replace(/\s*<br\s*\/?>\s*/gi, "\n") });
       }
       if (d.tip) {
         const row = notes.createDiv({ cls: "sv-wc-note" });
         row.createSpan({ cls: "sv-wc-note-label", text: this.store.settings.lang === "zh" ? "\u63D0\u793A" : "Tip" });
-        row.createSpan({ text: d.tip });
+        row.createSpan({ text: d.tip.replace(/\s*<br\s*\/?>\s*/gi, "\n") });
       }
     }
     if (display !== "english" && d.native) {
@@ -3115,6 +3190,11 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
     await this.store.load();
     SoundFX.enabled = this.store.settings.soundEnabled;
     this.registerView(VIEW_TYPE_VOCAB, (leaf) => new VocabItemView(leaf, this.store));
+    this.registerEvent(
+      this.app.vault.on("rename", (file, oldPath) => {
+        if (file instanceof import_obsidian8.TFile) void this.store.renameArticle(oldPath, file.path);
+      })
+    );
     this.addRibbonIcon("book-open", "Scholia Vocabulary", () => {
       void this.activateVocabView();
     });

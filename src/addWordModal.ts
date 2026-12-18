@@ -1,4 +1,4 @@
-import { App, Modal, Notice } from "obsidian";
+import { App, Modal, Notice, Platform } from "obsidian";
 import { lookupDefinition } from "./ai";
 import { createTranslator } from "./i18n";
 import { WordSource } from "./model";
@@ -77,15 +77,23 @@ export class AddWordModal extends Modal {
 
     if (this.initial.autoLookup && this.initial.word?.trim() && this.store.settings.aiApiKey.trim()) {
       void this.runLookup();
-    } else {
+    } else if (!Platform.isMobile) {
       window.setTimeout(() => this.wordInput.focus(), 40);
     }
+  }
+
+  private bindMobileScroll(el: HTMLElement): void {
+    if (!Platform.isMobile) return;
+    el.addEventListener("focus", () => {
+      window.setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 260);
+    });
   }
 
   private addInput(parent: HTMLElement, label: string, value: string): HTMLInputElement {
     const field = parent.createDiv({ cls: "sv-field" });
     field.createEl("label", { text: label, cls: "sv-field-label" });
     const input = field.createEl("input", { type: "text", cls: "sv-field-input", value });
+    this.bindMobileScroll(input);
     return input;
   }
 
@@ -99,6 +107,7 @@ export class AddWordModal extends Modal {
     field.createEl("label", { text: label, cls: "sv-field-label" });
     const area = field.createEl("textarea", { cls: "sv-field-textarea", value });
     area.rows = rows;
+    this.bindMobileScroll(area);
     return area;
   }
 
