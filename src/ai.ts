@@ -60,6 +60,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
     defaultModel: "deepseek-chat",
     models: [
       { id: "deepseek-chat", label: "deepseek-chat (V3 · 推荐)" },
+      { id: "deepseek-flash", label: "deepseek-flash (极速)" },
       { id: "deepseek-reasoner", label: "deepseek-reasoner (R1 推理)" },
     ],
     apiKeyPlaceholder: "sk-...",
@@ -480,6 +481,17 @@ export function buildAIRequest(
   // DashScope requires enable_thinking: false for non-streaming qwen3 calls
   if (config.provider === "qwen" && /^qwen3/i.test(model)) {
     body.enable_thinking = false;
+  }
+
+  // DeepSeek non-reasoner models (e.g. deepseek-flash, deepseek-chat) may enable thinking by default
+  // and consume output token budget on reasoning_content; disable thinking for fast JSON tasks.
+  if (
+    !reasoning &&
+    (config.provider === "deepseek" ||
+      /deepseek\.com/i.test(rawBase) ||
+      /^deepseek-flash$/i.test(model))
+  ) {
+    body.thinking = { type: "disabled" };
   }
 
   return {

@@ -38,6 +38,7 @@ var AI_PROVIDERS = [
     defaultModel: "deepseek-chat",
     models: [
       { id: "deepseek-chat", label: "deepseek-chat (V3 \xB7 \u63A8\u8350)" },
+      { id: "deepseek-flash", label: "deepseek-flash (\u6781\u901F)" },
       { id: "deepseek-reasoner", label: "deepseek-reasoner (R1 \u63A8\u7406)" }
     ],
     apiKeyPlaceholder: "sk-...",
@@ -403,6 +404,9 @@ function buildAIRequest(systemPrompt, userPrompt, config, opts = {}) {
   }
   if (config.provider === "qwen" && /^qwen3/i.test(model)) {
     body.enable_thinking = false;
+  }
+  if (!reasoning && (config.provider === "deepseek" || /deepseek\.com/i.test(rawBase) || /^deepseek-flash$/i.test(model))) {
+    body.thinking = { type: "disabled" };
   }
   return {
     url,
