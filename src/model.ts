@@ -9,6 +9,10 @@ export interface Definition {
   pronunciation: string;
   english: string;
   native: string;
+  /** Common collocations, e.g. "be fully / partially priced in" (shown on the card, never in quiz options). */
+  collocations?: string;
+  /** Learning tip / usage note. */
+  tip?: string;
 }
 
 export interface WordSource {
@@ -52,6 +56,11 @@ export function wordKey(word: string): string {
 
 export function displayWord(entry: VocabularyEntry): string {
   return entry.definition.word.trim() || entry.surface.trim();
+}
+
+/** Multi-word expressions (phrases, collocations, sentence frames) get phrase-oriented practice. */
+export function isPhrase(entry: VocabularyEntry): boolean {
+  return /\s/.test(displayWord(entry).trim());
 }
 
 export function createEntry(

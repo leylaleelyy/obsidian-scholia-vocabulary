@@ -269,6 +269,24 @@ var STRINGS = {
   "practice.mode.flashcard": ["Flashcard", "\u95EA\u5361\u81EA\u8BC4"],
   "practice.badge.listen": ["Listen & Meaning", "\u542C\u9009\u91CA\u4E49"],
   "practice.badge.dictation": ["Dictation", "\u542C\u5199"],
+  "practice.badge.cloze": ["Fill the gap", "\u8BED\u5883\u586B\u7A7A"],
+  "practice.badge.recall": ["Recall", "\u770B\u4E2D\u6587\u5199\u82F1\u6587"],
+  "practice.badge.compose": ["Use it", "\u9020\u53E5\u81EA\u8BC4"],
+  "practice.badge.flashcard": ["Flashcard", "\u95EA\u5361"],
+  "practice.mode.cloze": ["Fill gap", "\u8BED\u5883\u586B\u7A7A"],
+  "practice.mode.recall": ["Recall", "\u4E2D\u8BD1\u82F1"],
+  "practice.mode.compose": ["Compose", "\u9020\u53E5"],
+  "practice.cloze.hint": ["Which expression fits the gap?", "\u54EA\u4E2A\u8868\u8FBE\u586B\u8FDB\u7A7A\u767D\u5904\u6700\u5408\u9002\uFF1F"],
+  "practice.recall.hint": ["Write the English expression for:", "\u5199\u51FA\u5BF9\u5E94\u7684\u82F1\u6587\u8868\u8FBE\uFF1A"],
+  "practice.recall.words": ["{n} words", "{n} \u4E2A\u8BCD"],
+  "practice.recall.placeholder": ["Type the expression\u2026", "\u8F93\u5165\u82F1\u6587\u8868\u8FBE\u2026"],
+  "practice.compose.hint": ["Write your own sentence with:", "\u7528\u8FD9\u4E2A\u8868\u8FBE\u5199\u4E00\u53E5\u4F60\u81EA\u5DF1\u7684\u8BDD\uFF1A"],
+  "practice.compose.placeholder": ["Your sentence (about your work, a trade, or IELTS topics)\u2026", "\u5199\u4E00\u53E5\u81EA\u5DF1\u7684\u4F8B\u53E5\uFF08\u5DE5\u4F5C\u3001\u4EA4\u6613\u6216\u96C5\u601D\u8BDD\u9898\u90FD\u884C\uFF09\u2026"],
+  "practice.compose.reveal": ["Compare with examples", "\u5BF9\u7167\u53C2\u8003\u4F8B\u53E5"],
+  "practice.compose.references": ["Reference examples", "\u53C2\u8003\u4F8B\u53E5"],
+  "practice.compose.saved": ["Your sentence will be saved as \u201C\u6211\u7684\u4F8B\u53E5\u201D when you rate.", "\u8BC4\u5206\u540E\uFF0C\u4F60\u5199\u7684\u53E5\u5B50\u4F1A\u5B58\u4E3A\u8FD9\u4E2A\u8BCD\u7684\u300C\u6211\u7684\u4F8B\u53E5\u300D\u3002"],
+  "practice.collocations": ["Collocations", "\u5E38\u89C1\u642D\u914D"],
+  "practice.tip": ["Tip", "\u63D0\u793A"],
   "practice.rollingTag": ["Rolling review", "\u6EDA\u52A8\u5DE9\u56FA"],
   "practice.rolledNotice": ["Queued again in 2\u20133 cards", "2\u20133 \u9898\u540E\u518D\u6B21\u5DE9\u56FA"],
   "practice.progress": ["{n} / {total}", "\u7B2C {n} / {total} \u9898"],
@@ -562,6 +580,9 @@ function wordKey(word) {
 }
 function displayWord(entry) {
   return entry.definition.word.trim() || entry.surface.trim();
+}
+function isPhrase(entry) {
+  return /\s/.test(displayWord(entry).trim());
 }
 function createEntry(surface, definition, source, now = Date.now()) {
   const canonical = definition.word.trim() || surface.trim();
@@ -972,14 +993,19 @@ function refreshAllReadingViews(app, store) {
 var import_obsidian4 = require("obsidian");
 
 // src/session.ts
+var CHOICE_KINDS = ["listen", "cloze"];
+var SELF_RATED_KINDS = ["flashcard", "compose"];
 var PracticeSession = class _PracticeSession {
   constructor(words, pool = [], mode = "mixed") {
     this.queue = [];
     this.index = 0;
     this.results = [];
     this.checked = null;
-    // Listen & Meaning state
+    // Listen & Meaning state (meaning options) and Cloze state (phrase options)
     this.options = [];
+    this.phraseOptions = [];
+    // Compose (write your own sentence) state
+    this.composeText = "";
     this.selectedOptionId = null;
     this.wrongOptionIds = /* @__PURE__ */ new Set();
     this.blindListen = false;
@@ -1004,10 +1030,27 @@ var PracticeSession = class _PracticeSession {
     this.uid += 1;
     return `q-${this.uid}`;
   }
+  /** Kind used for an entry in mixed mode: phrases rotate cloze / recall / compose, words use listen / dictation. */
+  phraseKind(entry, avoid) {
+    if (isTemplate(entry)) return avoid === "compose" ? "recall" : "compose";
+    const kinds = [];
+    if (clozeSentence(entry)) kinds.push("cloze", "cloze");
+    kinds.push("recall", "recall");
+    if (entry.status !== "new") kinds.push("compose");
+    const pool = kinds.filter((k) => k !== avoid);
+    const pick = pool.length ? pool : kinds;
+    return pick[Math.floor(Math.random() * pick.length)];
+  }
   buildInitialQueue(words) {
     let lastKind = null;
     let run = 0;
     return words.map((entry) => {
+      if (isPhrase(entry)) {
+        const kind2 = this.phraseKind(entry, lastKind);
+        lastKind = kind2;
+        run = 1;
+        return { id: this.nextItemId(), entry, kind: kind2, isRetry: false };
+      }
       let kind;
       if (run >= 2 && lastKind) {
         kind = lastKind === "listen" ? "dictation" : "listen";
@@ -1033,16 +1076,9 @@ var PracticeSession = class _PracticeSession {
     return this.currentItem?.entry ?? null;
   }
   get activeKind() {
-    switch (this.mode) {
-      case "mixed":
-        return this.currentItem?.kind ?? "listen";
-      case "listen":
-        return "listen";
-      case "dictation":
-        return "dictation";
-      case "flashcard":
-        return "flashcard";
-    }
+    if (this.mode === "mixed") return this.currentItem?.kind ?? "listen";
+    if (this.mode === "cloze" && this.current && !clozeSentence(this.current)) return "recall";
+    return this.mode;
   }
   get finished() {
     return this.index >= this.queue.length;
@@ -1054,6 +1090,23 @@ var PracticeSession = class _PracticeSession {
     if (this.queue.length === 0) return 0;
     return Math.min(1, (this.index + (this.checked ? 1 : 0)) / this.queue.length);
   }
+  /** Accepted typed answers: the expression itself plus forms seen in its context sentences. */
+  answerVariants(entry = this.current) {
+    if (!entry) return [];
+    const base = displayWord(entry);
+    const out = /* @__PURE__ */ new Set([base, entry.surface]);
+    out.add(base.replace(/\([^)]*\)/g, " "));
+    out.add(base.replace(/\b(sb|sth|someone|something|one's)\b/gi, " "));
+    for (const s of entry.sources) {
+      const m = s.sentence ? matchInSentence(s.sentence, entry) : null;
+      if (m) out.add(m);
+    }
+    return [...out].map((v) => _PracticeSession.normalize(v)).filter(Boolean);
+  }
+  isAcceptedAnswer(typed) {
+    const t = _PracticeSession.normalize(typed);
+    return t !== "" && this.answerVariants().includes(t);
+  }
   static normalize(s) {
     return s.toLowerCase().replace(/[^a-z0-9'\s-]/g, " ").replace(/\s+/g, " ").trim();
   }
@@ -1062,8 +1115,7 @@ var PracticeSession = class _PracticeSession {
     const eng = entry.definition.english.trim();
     const pos = entry.definition.partOfSpeech.trim();
     if (nat) {
-      const primary = pos ? `${pos} ${nat}` : nat;
-      return { primary, secondary: eng };
+      return { primary: nat, secondary: isPhrase(entry) ? "" : eng };
     }
     return { primary: eng || displayWord(entry), secondary: "" };
   }
@@ -1074,10 +1126,9 @@ var PracticeSession = class _PracticeSession {
       return;
     }
     const target = this.meaningPair(e);
-    const distractors = shuffle(
-      this.pool.filter(
-        (cand) => cand.id !== e.id && (cand.definition.native.trim() !== "" || cand.definition.english.trim() !== "")
-      )
+    const distractors = this.similarCandidates(
+      e,
+      (cand) => cand.definition.native.trim() !== "" || cand.definition.english.trim() !== ""
     ).slice(0, 3).map((cand) => {
       const pair = this.meaningPair(cand);
       return {
@@ -1091,6 +1142,18 @@ var PracticeSession = class _PracticeSession {
       { id: e.id, primary: target.primary, secondary: target.secondary, correct: true },
       ...distractors
     ]);
+    const phraseDistractors = this.similarCandidates(e, (cand) => displayWord(cand).trim() !== "").slice(0, 3).map((cand) => ({ id: cand.id, primary: displayWord(cand), secondary: "", correct: false }));
+    this.phraseOptions = shuffle([
+      { id: e.id, primary: displayWord(e), secondary: "", correct: true },
+      ...phraseDistractors
+    ]);
+  }
+  /** Other entries ranked by similarity: same phrase/word shape and part of speech first. */
+  similarCandidates(e, keep) {
+    const phrase = isPhrase(e);
+    const pos = e.definition.partOfSpeech.trim();
+    const score = (c) => (isPhrase(c) === phrase ? 2 : 0) + (pos && c.definition.partOfSpeech.trim() === pos ? 1 : 0) + Math.random() * 0.9;
+    return this.pool.filter((c) => c.id !== e.id && keep(c) && displayWord(c).toLowerCase() !== displayWord(e).toLowerCase()).map((c) => ({ c, s: score(c) })).sort((a, b) => b.s - a.s).map((x) => x.c);
   }
   async choose(option, store) {
     const e = this.current;
@@ -1139,6 +1202,25 @@ var PracticeSession = class _PracticeSession {
     await this.commitResult(r, e, grade, grade !== "good", store);
     this.next();
   }
+  /** Compose: save the learner's sentence as "我的例句", then grade like a flashcard. */
+  async rateCompose(grade, store) {
+    const e = this.current;
+    const text = this.composeText.trim();
+    if (e && text && !this.checked) {
+      const saved = await store.addSource(e.id, {
+        articleId: e.sources[0]?.articleId ?? "",
+        title: "\u6211\u7684\u4F8B\u53E5",
+        blockId: "",
+        sentence: text,
+        quote: displayWord(e),
+        offset: 0
+      });
+      if (saved) {
+        for (const item of this.queue) if (item.entry.id === e.id) item.entry = saved;
+      }
+    }
+    await this.rateFlashcard(grade, store);
+  }
   /**
    * Dictation check:
    * - If correct: resolves the card (preserving any earlier error record in `results` / Ebbinghaus).
@@ -1147,7 +1229,7 @@ var PracticeSession = class _PracticeSession {
   async checkDictation(store) {
     const e = this.current;
     if (!e || this.checked) return "ignored";
-    const right = _PracticeSession.normalize(this.typed) === _PracticeSession.normalize(this.answer);
+    const right = this.isAcceptedAnswer(this.typed);
     if (right) {
       if (!this.recordedCurrent) {
         this.streak += 1;
@@ -1199,11 +1281,13 @@ var PracticeSession = class _PracticeSession {
     this.retriesPerWord.set(entry.id, used + 1);
     this.justRolled = true;
     let retryKind;
-    if (this.mode === "mixed") {
+    if (this.mode === "mixed" && isPhrase(entry)) {
+      retryKind = this.phraseKind(entry, this.activeKind === "compose" ? null : this.activeKind);
+    } else if (this.mode === "mixed") {
       const flip = Math.random() < 0.75;
       retryKind = flip ? this.activeKind === "listen" ? "dictation" : "listen" : this.activeKind;
     } else {
-      retryKind = this.mode;
+      retryKind = this.activeKind;
     }
     const offset = Math.random() < 0.5 ? 2 : 3;
     const insertAt = Math.min(this.queue.length, this.index + offset);
@@ -1223,6 +1307,7 @@ var PracticeSession = class _PracticeSession {
     this.selectedOptionId = null;
     this.cardRevealed = false;
     this.typed = "";
+    this.composeText = "";
     this.lastWrongAttempt = null;
     if (this.finished) {
       SoundFX.playComplete();
@@ -1244,6 +1329,42 @@ var PracticeSession = class _PracticeSession {
 };
 function escapeRegex2(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+var BE_FORMS = "(?:be|is|are|am|was|were|been|being|'s|'re|'m)";
+var DETERMINERS = "(?:a|an|the|my|your|his|her|its|our|their|this|that|these|those|one's|someone's)";
+function phraseTokenPattern(word) {
+  const w = word.toLowerCase();
+  if (w === "be") return BE_FORMS;
+  if (/^(a|an|the|one's|someone's|my|your)$/.test(w)) return DETERMINERS;
+  if (/^(sb|sth|someone|something|somebody)$/.test(w)) return "[\\w'\u2019-]+(?:\\s+[\\w'\u2019-]+)?";
+  if (/^(\.\.\.|…|___+)$/.test(w)) return ".+?";
+  if (/^(have|has|had|having)$/.test(w)) return "(?:have|has|had|having|'ve|'d)";
+  if (/^(do|does|did|done|doing)$/.test(w)) return "(?:do|does|did|done|doing)";
+  if (/^(make|makes|made|making)$/.test(w)) return "(?:make|makes|made|making)";
+  if (/^(take|takes|took|taken|taking)$/.test(w)) return "(?:take|takes|took|taken|taking)";
+  if (/^(come|comes|came|coming)$/.test(w)) return "(?:come|comes|came|coming)";
+  const esc = escapeRegex2(word);
+  const stem = w.length > 3 && w.endsWith("e") ? escapeRegex2(word.slice(0, -1)) + "(?:e|es|ed|ing)" : `${esc}(?:s|es|ed|d|ing|${escapeRegex2(word.slice(-1))}ed|${escapeRegex2(word.slice(-1))}ing)?`;
+  return `${stem}(?:\\([^)]*\\))?`;
+}
+function matchInSentence(sentence, entry) {
+  const patterns = targetPatterns(entry);
+  if (!patterns.length) return null;
+  const m = new RegExp(patterns.join("|"), "i").exec(sentence);
+  return m ? m[0] : null;
+}
+function isTemplate(entry) {
+  return /\.\.\.|…|___/.test(displayWord(entry));
+}
+function clozeSentence(entry) {
+  if (isTemplate(entry)) return null;
+  for (const s of entry.sources) {
+    if (s.sentence && s.title !== "\u6211\u7684\u4F8B\u53E5" && matchInSentence(s.sentence, entry)) return s.sentence;
+  }
+  for (const s of entry.sources) {
+    if (s.sentence && matchInSentence(s.sentence, entry)) return s.sentence;
+  }
+  return null;
 }
 function targetPatterns(entry) {
   const raw = [];
@@ -1269,7 +1390,7 @@ function targetPatterns(entry) {
   for (const term of unique) {
     const words = term.split(/\s+/);
     if (words.length > 1) {
-      const parts = words.map((w) => `${escapeRegex2(w)}\\w*(?:\\([^)]*\\))?`);
+      const parts = words.map((w) => phraseTokenPattern(w));
       patterns.push(`\\b${parts.join("[\\s\\-]+")}`);
     } else {
       const esc = escapeRegex2(term);
@@ -1296,6 +1417,18 @@ function targetPatterns(entry) {
     }
   }
   return patterns;
+}
+var HINT_STOPWORDS = /* @__PURE__ */ new Set(["a", "an", "the", "of", "in", "on", "to", "for", "with", "be", "is", "are", "at", "by", "as", "and", "or", "it", "sb", "sth", "one's", "someone", "something", "up", "out", "into", "from"]);
+function maskPhraseHint(text, entry) {
+  let out = maskedText(text, entry);
+  if (!isPhrase(entry)) return out;
+  for (const w of displayWord(entry).toLowerCase().split(/[\s/]+/)) {
+    const word = w.replace(/[^a-z'’-]/g, "");
+    if (word.length < 3 || HINT_STOPWORDS.has(word)) continue;
+    const stem = word.length >= 5 ? `${escapeRegex2(word.endsWith("e") ? word.slice(0, -1) : word)}[\\w'\u2019-]*` : word.endsWith("e") ? escapeRegex2(word.slice(0, -1)) + "(?:e|es|ed|ing)" : `${escapeRegex2(word)}(?:s|es|ed|d|ing)?`;
+    out = out.replace(new RegExp(`\\b${stem}\\b`, "gi"), "___");
+  }
+  return out;
 }
 function maskedText(text, entry) {
   const patterns = targetPatterns(entry);
@@ -1352,6 +1485,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
   }
   speakCurrent() {
     if (this.session.finished || !this.session.answer) return;
+    if (!["listen", "dictation", "flashcard"].includes(this.session.activeKind)) return;
     const word = this.session.answer;
     const accent = this.store.settings.accent;
     window.setTimeout(() => Speech.say(word, accent, false), 180);
@@ -1368,18 +1502,19 @@ var PracticeModal = class extends import_obsidian4.Modal {
       return;
     }
     if (inInput) return;
-    if (ev.key === "r" || ev.key === "R") {
+    const kind = this.session.activeKind;
+    if ((ev.key === "r" || ev.key === "R") && (["listen", "dictation", "flashcard"].includes(kind) || this.session.checked)) {
       ev.preventDefault();
       Speech.say(this.session.answer, this.store.settings.accent, false);
       return;
     }
-    if (this.session.activeKind === "listen" && !this.session.checked) {
+    if (CHOICE_KINDS.includes(kind) && !this.session.checked) {
       const idx = ["1", "2", "3", "4"].indexOf(ev.key);
-      if (idx >= 0 && idx < this.session.options.length) {
+      if (idx >= 0 && idx < this.currentOptions().length) {
         ev.preventDefault();
         void this.pickOption(idx);
       }
-    } else if (this.session.activeKind === "flashcard") {
+    } else if (kind === "flashcard" || kind === "compose" && this.session.cardRevealed) {
       if (ev.code === "Space" && !this.session.cardRevealed) {
         ev.preventDefault();
         SoundFX.playFlip();
@@ -1392,14 +1527,18 @@ var PracticeModal = class extends import_obsidian4.Modal {
       }
     }
   }
+  currentOptions() {
+    return this.session.activeKind === "cloze" ? this.session.phraseOptions : this.session.options;
+  }
   async pickOption(index) {
-    const opt = this.session.options[index];
+    const opt = this.currentOptions()[index];
     if (!opt || this.session.wrongOptionIds.has(opt.id)) return;
     await this.session.choose(opt, this.store);
     this.render();
   }
   async rateCard(grade) {
-    await this.session.rateFlashcard(grade, this.store);
+    if (this.session.activeKind === "compose") await this.session.rateCompose(grade, this.store);
+    else await this.session.rateFlashcard(grade, this.store);
     this.render();
     this.speakCurrent();
   }
@@ -1420,7 +1559,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
     closeBtn.createSpan({ text: t("vocab.title") });
     closeBtn.addEventListener("click", () => this.close());
     if (this.session.total > 0 && !this.session.finished) {
-      const modes = ["mixed", "listen", "dictation", "flashcard"];
+      const modes = ["mixed", "cloze", "recall", "compose", "listen", "dictation", "flashcard"];
       const switcher = header.createDiv({ cls: "sv-mode-switcher" });
       for (const m of modes) {
         const btn = switcher.createEl("button", {
@@ -1465,13 +1604,13 @@ var PracticeModal = class extends import_obsidian4.Modal {
     this.renderProgress(root, t);
     const stage = root.createDiv({ cls: "sv-p-stage" });
     const entry = this.session.current;
-    if (this.session.activeKind === "listen") {
-      this.renderListenStage(stage, entry, t);
-    } else if (this.session.activeKind === "flashcard") {
-      this.renderFlashcardStage(stage, entry, t);
-    } else {
-      this.renderDictationStage(stage, entry, t);
-    }
+    const kind = this.session.activeKind;
+    if (kind === "listen") this.renderListenStage(stage, entry, t);
+    else if (kind === "flashcard") this.renderFlashcardStage(stage, entry, t);
+    else if (kind === "cloze") this.renderClozeStage(stage, entry, t);
+    else if (kind === "recall") this.renderRecallStage(stage, entry, t);
+    else if (kind === "compose") this.renderComposeStage(stage, entry, t);
+    else this.renderDictationStage(stage, entry, t);
     this.renderBottomDock(root, entry, t);
   }
   renderProgress(root, t) {
@@ -1489,10 +1628,10 @@ var PracticeModal = class extends import_obsidian4.Modal {
       })
     });
     if (this.session.mode === "mixed") {
-      const isDict = this.session.activeKind === "dictation";
+      const k = this.session.activeKind;
       left.createSpan({
-        cls: `sv-tag ${isDict ? "sv-tag-accent" : "sv-tag-neutral"}`,
-        text: t(isDict ? "practice.badge.dictation" : "practice.badge.listen")
+        cls: `sv-tag ${k === "listen" ? "sv-tag-neutral" : "sv-tag-accent"}`,
+        text: t(`practice.badge.${k}`)
       });
     }
     if (this.session.currentItem?.isRetry) {
@@ -1645,6 +1784,150 @@ var PracticeModal = class extends import_obsidian4.Modal {
       });
     }
   }
+  // MARK: Phrase helpers
+  renderSentence(parent, sentence, entry, blanked) {
+    const segs = buildSentenceSegments(sentence, entry, blanked);
+    if (!segs) return;
+    const el = parent.createDiv({ cls: "sv-sentence-box sv-sentence-lg" });
+    for (const seg of segs) el.createSpan({ cls: seg.accent ? "sv-sentence-accent" : "", text: seg.text });
+  }
+  /** Meaning, collocations and tip, shown once a phrase card is answered (tip is masked before that). */
+  renderPhraseNotes(parent, entry, t, revealed) {
+    const d = entry.definition;
+    const box = parent.createDiv({ cls: "sv-phrase-notes" });
+    if (revealed && d.native) box.createDiv({ cls: "sv-dict-native", text: d.native });
+    if (revealed && d.collocations) {
+      const row = box.createDiv({ cls: "sv-phrase-note" });
+      row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
+      row.createSpan({ text: d.collocations });
+    }
+    if (d.tip) {
+      const row = box.createDiv({ cls: "sv-phrase-note" });
+      row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.tip") });
+      row.createSpan({ text: revealed ? d.tip : maskPhraseHint(d.tip, entry) });
+    }
+    if (!box.childElementCount) box.remove();
+  }
+  // MARK: Cloze in context
+  renderClozeStage(stage, entry, t) {
+    const resolved = this.session.checked !== null;
+    const card = stage.createDiv({ cls: "sv-card sv-prompt-card" });
+    card.createDiv({ cls: "sv-stage-hint", text: t("practice.cloze.hint") });
+    const sentence = clozeSentence(entry);
+    if (sentence) this.renderSentence(card, sentence, entry, !resolved);
+    if (entry.definition.partOfSpeech) card.createDiv({ cls: "sv-word-meta" }).createSpan({ cls: "sv-pos", text: entry.definition.partOfSpeech });
+    if (resolved) this.renderPhraseNotes(card, entry, t, true);
+    const grid = stage.createDiv({ cls: "sv-options-grid sv-options-phrases" });
+    this.session.phraseOptions.forEach((opt, i) => {
+      const isWrong = this.session.wrongOptionIds.has(opt.id);
+      let cls = "sv-option-card";
+      if (resolved && opt.correct) cls += " is-correct";
+      else if (isWrong) cls += " is-wrong";
+      const btn = grid.createEl("button", { cls });
+      btn.disabled = resolved || isWrong;
+      btn.createSpan({ cls: "sv-option-num", text: String(i + 1) });
+      btn.createDiv({ cls: "sv-option-text" }).createDiv({ cls: "sv-option-primary sv-option-phrase", text: opt.primary });
+      btn.addEventListener("click", () => void this.pickOption(i));
+    });
+  }
+  // MARK: Recall (Chinese meaning -> type the English expression)
+  renderRecallStage(stage, entry, t) {
+    const d = entry.definition;
+    const checked = this.session.checked;
+    const answer = this.session.answer;
+    const card = stage.createDiv({ cls: "sv-card sv-prompt-card" });
+    card.createDiv({ cls: "sv-stage-hint", text: t("practice.recall.hint") });
+    card.createDiv({ cls: "sv-recall-meaning", text: maskPhraseHint(d.native, entry) || maskPhraseHint(d.english, entry) || "\u2014" });
+    const meta = card.createDiv({ cls: "sv-word-meta" });
+    if (d.partOfSpeech) meta.createSpan({ cls: "sv-pos", text: d.partOfSpeech });
+    const words = answer.trim().split(/\s+/).length;
+    meta.createSpan({ cls: "sv-muted-sm", text: t("practice.recall.words", { n: words }) });
+    const sentence = clozeSentence(entry);
+    if (sentence) this.renderSentence(card, sentence, entry, checked === null);
+    this.renderPhraseNotes(card, entry, t, checked !== null);
+    if (checked) {
+      const banner = stage.createDiv({ cls: `sv-feedback-banner ${checked.right ? "is-good" : "is-wrong"}` });
+      banner.createSpan({ cls: "sv-feedback-icon", text: checked.right ? "\u2713" : "\u2715" });
+      if (checked.right) {
+        banner.createSpan({ cls: "sv-feedback-text", text: `${t("practice.correct")} \xB7 ${answer}` });
+      } else {
+        const diffWrap = banner.createDiv({ cls: "sv-diff-wrap" });
+        if (checked.written.trim()) {
+          this.renderWordDiff(diffWrap, checked.written.trim(), answer);
+          diffWrap.createSpan({ cls: "sv-diff-arrow", text: "\u2192" });
+        }
+        diffWrap.createSpan({ cls: "sv-diff-answer", text: answer });
+      }
+    }
+    this.renderTypingInput(stage, t, t("practice.recall.placeholder"), checked !== null);
+  }
+  /** Word-level diff for multi-word answers (character diff is noise for phrases). */
+  renderWordDiff(parent, written, answer) {
+    const want = new Set(PracticeSession.normalize(answer).split(" "));
+    const span = parent.createSpan({ cls: "sv-diff-written" });
+    written.split(/\s+/).forEach((w, i) => {
+      if (i) span.appendText(" ");
+      span.createSpan({ cls: want.has(PracticeSession.normalize(w)) ? "sv-char-ok" : "sv-char-bad", text: w });
+    });
+  }
+  // MARK: Compose (write your own sentence, then self-rate)
+  renderComposeStage(stage, entry, t) {
+    const d = entry.definition;
+    const revealed = this.session.cardRevealed;
+    const card = stage.createDiv({ cls: "sv-card sv-prompt-card" });
+    card.createDiv({ cls: "sv-stage-hint", text: t("practice.compose.hint") });
+    card.createDiv({ cls: "sv-serif-word", text: this.session.answer });
+    const meta = card.createDiv({ cls: "sv-word-meta" });
+    if (d.partOfSpeech) meta.createSpan({ cls: "sv-pos", text: d.partOfSpeech });
+    if (d.native) card.createDiv({ cls: "sv-dict-native", text: d.native });
+    if (d.collocations) {
+      const row = card.createDiv({ cls: "sv-phrase-note" });
+      row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
+      row.createSpan({ text: d.collocations });
+    }
+    const area = stage.createEl("textarea", { cls: "sv-compose-input", attr: { rows: "3", placeholder: t("practice.compose.placeholder") } });
+    area.value = this.session.composeText;
+    area.spellcheck = true;
+    area.disabled = revealed;
+    area.addEventListener("input", () => {
+      this.session.composeText = area.value;
+    });
+    if (!revealed) window.setTimeout(() => area.focus(), 40);
+    if (revealed) {
+      const refs = entry.sources.filter((s) => s.sentence && s.title !== "\u6211\u7684\u4F8B\u53E5").slice(0, 2);
+      const box = stage.createDiv({ cls: "sv-card sv-compose-refs" });
+      box.createDiv({ cls: "sv-stage-hint", text: t("practice.compose.references") });
+      for (const s of refs) this.renderSentence(box, s.sentence, entry, false);
+      if (d.tip) {
+        const row = box.createDiv({ cls: "sv-phrase-note" });
+        row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.tip") });
+        row.createSpan({ text: d.tip });
+      }
+      if (this.session.composeText.trim()) box.createDiv({ cls: "sv-muted-sm", text: t("practice.compose.saved") });
+    }
+  }
+  /** Shared typed-answer input (dictation and recall). */
+  renderTypingInput(stage, t, placeholder, disabled) {
+    const inputWrap = stage.createDiv({ cls: "sv-dict-input-wrap" });
+    const input = inputWrap.createEl("input", { type: "text", cls: "sv-dict-input", placeholder, value: this.session.typed });
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.setAttr("autocapitalize", "off");
+    input.setAttr("autocorrect", "off");
+    input.disabled = disabled;
+    input.addEventListener("input", () => {
+      this.session.typed = input.value;
+      const checkBtn = this.contentEl.querySelector(".sv-js-check-btn");
+      if (checkBtn) checkBtn.disabled = !this.session.typed.trim();
+    });
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && !disabled && this.session.typed.trim()) {
+        ev.preventDefault();
+        void this.submitDictation();
+      }
+    });
+    if (!disabled) window.setTimeout(() => input.focus(), 40);
+  }
   // MARK: Dictation Stage (with SpellingDiff + Write Again loop)
   renderDictationStage(stage, entry, t) {
     const word = this.session.answer;
@@ -1778,7 +2061,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
   renderBottomDock(root, entry, t) {
     const dock = root.createDiv({ cls: "sv-p-dock" });
     const kind = this.session.activeKind;
-    if (kind === "listen") {
+    if (CHOICE_KINDS.includes(kind)) {
       if (this.session.checked) {
         const r = this.session.checked;
         const left = dock.createDiv({ cls: "sv-dock-left" });
@@ -1800,7 +2083,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
             cls: "sv-dock-status is-wrong",
             text: t("practice.tryAgain")
           });
-        } else if (entry.sources[0]?.sentence) {
+        } else if (kind === "listen" && entry.sources[0]?.sentence) {
           const sBtn = left.createEl("button", {
             cls: "sv-btn sv-btn-ghost"
           });
@@ -1820,7 +2103,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
           this.render();
         });
       }
-    } else if (kind === "flashcard") {
+    } else if (SELF_RATED_KINDS.includes(kind)) {
       if (this.session.cardRevealed) {
         const row = dock.createDiv({ cls: "sv-flashcard-rates" });
         const b1 = row.createEl("button", {
@@ -1841,7 +2124,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
       } else {
         const reveal = dock.createEl("button", {
           cls: "sv-btn sv-btn-primary sv-btn-full",
-          text: t("practice.revealMeaning")
+          text: t(kind === "compose" ? "practice.compose.reveal" : "practice.revealMeaning")
         });
         reveal.addEventListener("click", () => {
           SoundFX.playFlip();
@@ -2205,6 +2488,16 @@ var VocabStore = class {
     await this.save();
     return updated;
   }
+  /** Appends a context sentence (e.g. the learner's own example) to an entry. */
+  async addSource(id, source) {
+    const entry = this.entries.find((e) => e.id === id);
+    if (!entry || !source.sentence.trim()) return null;
+    if (entry.sources.some((s) => s.sentence.trim() === source.sentence.trim())) return entry;
+    entry.sources.push(source);
+    entry.updatedAt = Date.now();
+    await this.save();
+    return entry;
+  }
   async recordReview(grade, id) {
     const idx = this.entries.findIndex((e) => e.id === id);
     if (idx < 0) return null;
@@ -2242,7 +2535,9 @@ var VocabStore = class {
           partOfSpeech: obj.definition?.partOfSpeech || "",
           pronunciation: obj.definition?.pronunciation || "",
           english: obj.definition?.english || "",
-          native: obj.definition?.native || ""
+          native: obj.definition?.native || "",
+          ...obj.definition?.collocations ? { collocations: obj.definition.collocations } : {},
+          ...obj.definition?.tip ? { tip: obj.definition.tip } : {}
         },
         status: obj.status === "mastered" || obj.status === "familiar" ? obj.status : "new",
         sources: Array.isArray(obj.sources) ? obj.sources : [],
@@ -2727,6 +3022,19 @@ var VocabItemView = class extends import_obsidian7.ItemView {
     const meanings = card.createDiv({ cls: "sv-wc-meanings" });
     if (display !== "native" && d.english) {
       meanings.createDiv({ cls: "sv-wc-english", text: d.english });
+    }
+    if (d.collocations || d.tip) {
+      const notes = card.createDiv({ cls: "sv-wc-notes" });
+      if (d.collocations) {
+        const row = notes.createDiv({ cls: "sv-wc-note" });
+        row.createSpan({ cls: "sv-wc-note-label", text: this.store.settings.lang === "zh" ? "\u642D\u914D" : "Collocations" });
+        row.createSpan({ text: d.collocations });
+      }
+      if (d.tip) {
+        const row = notes.createDiv({ cls: "sv-wc-note" });
+        row.createSpan({ cls: "sv-wc-note-label", text: this.store.settings.lang === "zh" ? "\u63D0\u793A" : "Tip" });
+        row.createSpan({ text: d.tip });
+      }
     }
     if (display !== "english" && d.native) {
       meanings.createDiv({ cls: "sv-wc-native", text: d.native });

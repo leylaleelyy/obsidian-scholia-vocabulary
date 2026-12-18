@@ -312,6 +312,19 @@ export class VocabItemView extends ItemView {
     if (display !== "native" && d.english) {
       meanings.createDiv({ cls: "sv-wc-english", text: d.english });
     }
+    if (d.collocations || d.tip) {
+      const notes = card.createDiv({ cls: "sv-wc-notes" });
+      if (d.collocations) {
+        const row = notes.createDiv({ cls: "sv-wc-note" });
+        row.createSpan({ cls: "sv-wc-note-label", text: this.store.settings.lang === "zh" ? "搭配" : "Collocations" });
+        row.createSpan({ text: d.collocations });
+      }
+      if (d.tip) {
+        const row = notes.createDiv({ cls: "sv-wc-note" });
+        row.createSpan({ cls: "sv-wc-note-label", text: this.store.settings.lang === "zh" ? "提示" : "Tip" });
+        row.createSpan({ text: d.tip });
+      }
+    }
     if (display !== "english" && d.native) {
       meanings.createDiv({ cls: "sv-wc-native", text: d.native });
     }

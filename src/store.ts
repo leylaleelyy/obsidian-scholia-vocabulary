@@ -190,6 +190,17 @@ export class VocabStore {
     return updated;
   }
 
+  /** Appends a context sentence (e.g. the learner's own example) to an entry. */
+  async addSource(id: string, source: WordSource): Promise<VocabularyEntry | null> {
+    const entry = this.entries.find((e) => e.id === id);
+    if (!entry || !source.sentence.trim()) return null;
+    if (entry.sources.some((s) => s.sentence.trim() === source.sentence.trim())) return entry;
+    entry.sources.push(source);
+    entry.updatedAt = Date.now();
+    await this.save();
+    return entry;
+  }
+
   async recordReview(grade: ReviewGrade, id: string): Promise<VocabularyEntry | null> {
     const idx = this.entries.findIndex((e) => e.id === id);
     if (idx < 0) return null;
@@ -235,6 +246,8 @@ export class VocabStore {
           pronunciation: obj.definition?.pronunciation || "",
           english: obj.definition?.english || "",
           native: obj.definition?.native || "",
+          ...(obj.definition?.collocations ? { collocations: obj.definition.collocations } : {}),
+          ...(obj.definition?.tip ? { tip: obj.definition.tip } : {}),
         },
         status: obj.status === "mastered" || obj.status === "familiar" ? obj.status : "new",
         sources: Array.isArray(obj.sources) ? obj.sources : [],

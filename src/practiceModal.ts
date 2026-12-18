@@ -4,9 +4,14 @@ import { createTranslator } from "./i18n";
 import { displayWord, pickForPractice, retention, VocabularyEntry } from "./model";
 import {
   buildSentenceSegments,
+  CHOICE_KINDS,
+  clozeSentence,
   maskedText,
+  maskPhraseHint,
   PracticeMode,
+  PracticeOption,
   PracticeSession,
+  SELF_RATED_KINDS,
 } from "./session";
 import { VocabStore } from "./store";
 
@@ -42,6 +47,8 @@ export class PracticeModal extends Modal {
 
   private speakCurrent(): void {
     if (this.session.finished || !this.session.answer) return;
+    // Phrase drills must not read the answer aloud before it is produced.
+    if (!["listen", "dictation", "flashcard"].includes(this.session.activeKind)) return;
     const word = this.session.answer;
     const accent = this.store.settings.accent;
     window.setTimeout(() => Speech.say(word, accent, false), 180);
@@ -63,19 +70,20 @@ export class PracticeModal extends Modal {
 
     if (inInput) return;
 
-    if (ev.key === "r" || ev.key === "R") {
+    const kind = this.session.activeKind;
+    if ((ev.key === "r" || ev.key === "R") && (["listen", "dictation", "flashcard"].includes(kind) || this.session.checked)) {
       ev.preventDefault();
       Speech.say(this.session.answer, this.store.settings.accent, false);
       return;
     }
 
-    if (this.session.activeKind === "listen" && !this.session.checked) {
+    if (CHOICE_KINDS.includes(kind) && !this.session.checked) {
       const idx = ["1", "2", "3", "4"].indexOf(ev.key);
-      if (idx >= 0 && idx < this.session.options.length) {
+      if (idx >= 0 && idx < this.currentOptions().length) {
         ev.preventDefault();
         void this.pickOption(idx);
       }
-    } else if (this.session.activeKind === "flashcard") {
+    } else if (kind === "flashcard" || (kind === "compose" && this.session.cardRevealed)) {
       if (ev.code === "Space" && !this.session.cardRevealed) {
         ev.preventDefault();
         SoundFX.playFlip();
@@ -89,15 +97,20 @@ export class PracticeModal extends Modal {
     }
   }
 
+  private currentOptions(): PracticeOption[] {
+    return this.session.activeKind === "cloze" ? this.session.phraseOptions : this.session.options;
+  }
+
   private async pickOption(index: number): Promise<void> {
-    const opt = this.session.options[index];
+    const opt = this.currentOptions()[index];
     if (!opt || this.session.wrongOptionIds.has(opt.id)) return;
     await this.session.choose(opt, this.store);
     this.render();
   }
 
   private async rateCard(grade: "again" | "hard" | "good"): Promise<void> {
-    await this.session.rateFlashcard(grade, this.store);
+    if (this.session.activeKind === "compose") await this.session.rateCompose(grade, this.store);
+    else await this.session.rateFlashcard(grade, this.store);
     this.render();
     this.speakCurrent();
   }
@@ -123,7 +136,7 @@ export class PracticeModal extends Modal {
     closeBtn.addEventListener("click", () => this.close());
 
     if (this.session.total > 0 && !this.session.finished) {
-      const modes: PracticeMode[] = ["mixed", "listen", "dictation", "flashcard"];
+      const modes: PracticeMode[] = ["mixed", "cloze", "recall", "compose", "listen", "dictation", "flashcard"];
       const switcher = header.createDiv({ cls: "sv-mode-switcher" });
       for (const m of modes) {
         const btn = switcher.createEl("button", {
@@ -175,13 +188,13 @@ export class PracticeModal extends Modal {
     // Stage
     const stage = root.createDiv({ cls: "sv-p-stage" });
     const entry = this.session.current!;
-    if (this.session.activeKind === "listen") {
-      this.renderListenStage(stage, entry, t);
-    } else if (this.session.activeKind === "flashcard") {
-      this.renderFlashcardStage(stage, entry, t);
-    } else {
-      this.renderDictationStage(stage, entry, t);
-    }
+    const kind = this.session.activeKind;
+    if (kind === "listen") this.renderListenStage(stage, entry, t);
+    else if (kind === "flashcard") this.renderFlashcardStage(stage, entry, t);
+    else if (kind === "cloze") this.renderClozeStage(stage, entry, t);
+    else if (kind === "recall") this.renderRecallStage(stage, entry, t);
+    else if (kind === "compose") this.renderComposeStage(stage, entry, t);
+    else this.renderDictationStage(stage, entry, t);
 
     // Bottom Dock
     this.renderBottomDock(root, entry, t);
@@ -207,10 +220,10 @@ export class PracticeModal extends Modal {
     });
 
     if (this.session.mode === "mixed") {
-      const isDict = this.session.activeKind === "dictation";
+      const k = this.session.activeKind;
       left.createSpan({
-        cls: `sv-tag ${isDict ? "sv-tag-accent" : "sv-tag-neutral"}`,
-        text: t(isDict ? "practice.badge.dictation" : "practice.badge.listen"),
+        cls: `sv-tag ${k === "listen" ? "sv-tag-neutral" : "sv-tag-accent"}`,
+        text: t(`practice.badge.${k}`),
       });
     }
 
@@ -396,6 +409,164 @@ export class PracticeModal extends Modal {
     }
   }
 
+  // MARK: Phrase helpers
+
+  private renderSentence(parent: HTMLElement, sentence: string, entry: VocabularyEntry, blanked: boolean): void {
+    const segs = buildSentenceSegments(sentence, entry, blanked);
+    if (!segs) return;
+    const el = parent.createDiv({ cls: "sv-sentence-box sv-sentence-lg" });
+    for (const seg of segs) el.createSpan({ cls: seg.accent ? "sv-sentence-accent" : "", text: seg.text });
+  }
+
+  /** Meaning, collocations and tip, shown once a phrase card is answered (tip is masked before that). */
+  private renderPhraseNotes(parent: HTMLElement, entry: VocabularyEntry, t: ReturnType<typeof createTranslator>, revealed: boolean): void {
+    const d = entry.definition;
+    const box = parent.createDiv({ cls: "sv-phrase-notes" });
+    if (revealed && d.native) box.createDiv({ cls: "sv-dict-native", text: d.native });
+    if (revealed && d.collocations) {
+      const row = box.createDiv({ cls: "sv-phrase-note" });
+      row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
+      row.createSpan({ text: d.collocations });
+    }
+    if (d.tip) {
+      const row = box.createDiv({ cls: "sv-phrase-note" });
+      row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.tip") });
+      row.createSpan({ text: revealed ? d.tip : maskPhraseHint(d.tip, entry) });
+    }
+    if (!box.childElementCount) box.remove();
+  }
+
+  // MARK: Cloze in context
+
+  private renderClozeStage(stage: HTMLElement, entry: VocabularyEntry, t: ReturnType<typeof createTranslator>): void {
+    const resolved = this.session.checked !== null;
+    const card = stage.createDiv({ cls: "sv-card sv-prompt-card" });
+    card.createDiv({ cls: "sv-stage-hint", text: t("practice.cloze.hint") });
+    const sentence = clozeSentence(entry);
+    if (sentence) this.renderSentence(card, sentence, entry, !resolved);
+    if (entry.definition.partOfSpeech) card.createDiv({ cls: "sv-word-meta" }).createSpan({ cls: "sv-pos", text: entry.definition.partOfSpeech });
+    if (resolved) this.renderPhraseNotes(card, entry, t, true);
+
+    const grid = stage.createDiv({ cls: "sv-options-grid sv-options-phrases" });
+    this.session.phraseOptions.forEach((opt, i) => {
+      const isWrong = this.session.wrongOptionIds.has(opt.id);
+      let cls = "sv-option-card";
+      if (resolved && opt.correct) cls += " is-correct";
+      else if (isWrong) cls += " is-wrong";
+      const btn = grid.createEl("button", { cls });
+      btn.disabled = resolved || isWrong;
+      btn.createSpan({ cls: "sv-option-num", text: String(i + 1) });
+      btn.createDiv({ cls: "sv-option-text" }).createDiv({ cls: "sv-option-primary sv-option-phrase", text: opt.primary });
+      btn.addEventListener("click", () => void this.pickOption(i));
+    });
+  }
+
+  // MARK: Recall (Chinese meaning -> type the English expression)
+
+  private renderRecallStage(stage: HTMLElement, entry: VocabularyEntry, t: ReturnType<typeof createTranslator>): void {
+    const d = entry.definition;
+    const checked = this.session.checked;
+    const answer = this.session.answer;
+    const card = stage.createDiv({ cls: "sv-card sv-prompt-card" });
+    card.createDiv({ cls: "sv-stage-hint", text: t("practice.recall.hint") });
+    card.createDiv({ cls: "sv-recall-meaning", text: maskPhraseHint(d.native, entry) || maskPhraseHint(d.english, entry) || "—" });
+    const meta = card.createDiv({ cls: "sv-word-meta" });
+    if (d.partOfSpeech) meta.createSpan({ cls: "sv-pos", text: d.partOfSpeech });
+    const words = answer.trim().split(/\s+/).length;
+    meta.createSpan({ cls: "sv-muted-sm", text: t("practice.recall.words", { n: words }) });
+    const sentence = clozeSentence(entry);
+    if (sentence) this.renderSentence(card, sentence, entry, checked === null);
+    this.renderPhraseNotes(card, entry, t, checked !== null);
+
+    if (checked) {
+      const banner = stage.createDiv({ cls: `sv-feedback-banner ${checked.right ? "is-good" : "is-wrong"}` });
+      banner.createSpan({ cls: "sv-feedback-icon", text: checked.right ? "✓" : "✕" });
+      if (checked.right) {
+        banner.createSpan({ cls: "sv-feedback-text", text: `${t("practice.correct")} · ${answer}` });
+      } else {
+        const diffWrap = banner.createDiv({ cls: "sv-diff-wrap" });
+        if (checked.written.trim()) {
+          this.renderWordDiff(diffWrap, checked.written.trim(), answer);
+          diffWrap.createSpan({ cls: "sv-diff-arrow", text: "→" });
+        }
+        diffWrap.createSpan({ cls: "sv-diff-answer", text: answer });
+      }
+    }
+    this.renderTypingInput(stage, t, t("practice.recall.placeholder"), checked !== null);
+  }
+
+  /** Word-level diff for multi-word answers (character diff is noise for phrases). */
+  private renderWordDiff(parent: HTMLElement, written: string, answer: string): void {
+    const want = new Set(PracticeSession.normalize(answer).split(" "));
+    const span = parent.createSpan({ cls: "sv-diff-written" });
+    written.split(/\s+/).forEach((w, i) => {
+      if (i) span.appendText(" ");
+      span.createSpan({ cls: want.has(PracticeSession.normalize(w)) ? "sv-char-ok" : "sv-char-bad", text: w });
+    });
+  }
+
+  // MARK: Compose (write your own sentence, then self-rate)
+
+  private renderComposeStage(stage: HTMLElement, entry: VocabularyEntry, t: ReturnType<typeof createTranslator>): void {
+    const d = entry.definition;
+    const revealed = this.session.cardRevealed;
+    const card = stage.createDiv({ cls: "sv-card sv-prompt-card" });
+    card.createDiv({ cls: "sv-stage-hint", text: t("practice.compose.hint") });
+    card.createDiv({ cls: "sv-serif-word", text: this.session.answer });
+    const meta = card.createDiv({ cls: "sv-word-meta" });
+    if (d.partOfSpeech) meta.createSpan({ cls: "sv-pos", text: d.partOfSpeech });
+    if (d.native) card.createDiv({ cls: "sv-dict-native", text: d.native });
+    if (d.collocations) {
+      const row = card.createDiv({ cls: "sv-phrase-note" });
+      row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
+      row.createSpan({ text: d.collocations });
+    }
+
+    const area = stage.createEl("textarea", { cls: "sv-compose-input", attr: { rows: "3", placeholder: t("practice.compose.placeholder") } });
+    area.value = this.session.composeText;
+    area.spellcheck = true;
+    area.disabled = revealed;
+    area.addEventListener("input", () => { this.session.composeText = area.value; });
+    if (!revealed) window.setTimeout(() => area.focus(), 40);
+
+    if (revealed) {
+      const refs = entry.sources.filter((s) => s.sentence && s.title !== "我的例句").slice(0, 2);
+      const box = stage.createDiv({ cls: "sv-card sv-compose-refs" });
+      box.createDiv({ cls: "sv-stage-hint", text: t("practice.compose.references") });
+      for (const s of refs) this.renderSentence(box, s.sentence, entry, false);
+      if (d.tip) {
+        const row = box.createDiv({ cls: "sv-phrase-note" });
+        row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.tip") });
+        row.createSpan({ text: d.tip });
+      }
+      if (this.session.composeText.trim()) box.createDiv({ cls: "sv-muted-sm", text: t("practice.compose.saved") });
+    }
+  }
+
+  /** Shared typed-answer input (dictation and recall). */
+  private renderTypingInput(stage: HTMLElement, t: ReturnType<typeof createTranslator>, placeholder: string, disabled: boolean): void {
+    const inputWrap = stage.createDiv({ cls: "sv-dict-input-wrap" });
+    const input = inputWrap.createEl("input", { type: "text", cls: "sv-dict-input", placeholder, value: this.session.typed });
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.setAttr("autocapitalize", "off");
+    input.setAttr("autocorrect", "off");
+    input.disabled = disabled;
+    input.addEventListener("input", () => {
+      this.session.typed = input.value;
+      const checkBtn = this.contentEl.querySelector<HTMLButtonElement>(".sv-js-check-btn");
+      if (checkBtn) checkBtn.disabled = !this.session.typed.trim();
+    });
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && !disabled && this.session.typed.trim()) {
+        ev.preventDefault();
+        void this.submitDictation();
+      }
+    });
+    if (!disabled) window.setTimeout(() => input.focus(), 40);
+    void t;
+  }
+
   // MARK: Dictation Stage (with SpellingDiff + Write Again loop)
 
   private renderDictationStage(
@@ -556,7 +727,7 @@ export class PracticeModal extends Modal {
     const dock = root.createDiv({ cls: "sv-p-dock" });
     const kind = this.session.activeKind;
 
-    if (kind === "listen") {
+    if (CHOICE_KINDS.includes(kind)) {
       if (this.session.checked) {
         const r = this.session.checked;
         const left = dock.createDiv({ cls: "sv-dock-left" });
@@ -578,7 +749,7 @@ export class PracticeModal extends Modal {
             cls: "sv-dock-status is-wrong",
             text: t("practice.tryAgain"),
           });
-        } else if (entry.sources[0]?.sentence) {
+        } else if (kind === "listen" && entry.sources[0]?.sentence) {
           const sBtn = left.createEl("button", {
             cls: "sv-btn sv-btn-ghost",
           });
@@ -598,7 +769,7 @@ export class PracticeModal extends Modal {
           this.render();
         });
       }
-    } else if (kind === "flashcard") {
+    } else if (SELF_RATED_KINDS.includes(kind)) {
       if (this.session.cardRevealed) {
         const row = dock.createDiv({ cls: "sv-flashcard-rates" });
         const b1 = row.createEl("button", {
@@ -619,7 +790,7 @@ export class PracticeModal extends Modal {
       } else {
         const reveal = dock.createEl("button", {
           cls: "sv-btn sv-btn-primary sv-btn-full",
-          text: t("practice.revealMeaning"),
+          text: t(kind === "compose" ? "practice.compose.reveal" : "practice.revealMeaning"),
         });
         reveal.addEventListener("click", () => {
           SoundFX.playFlip();

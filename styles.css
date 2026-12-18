@@ -1462,3 +1462,63 @@ ruby.sv-ww-ruby rt.sv-ww-rt {
   gap: 8px;
   margin-top: 16px;
 }
+
+/* ---------- Phrase practice (cloze / recall / compose) ---------- */
+.sv-mode-switcher { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.sv-mode-switcher::-webkit-scrollbar { display: none; }
+.sv-practice-root button.sv-mode-btn { flex: none; white-space: nowrap; }
+
+.sv-stage-hint {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text-faint);
+  margin-bottom: 8px;
+}
+.sv-sentence-lg { font-size: 17px; line-height: 1.6; color: var(--text-normal); }
+.sv-sentence-lg .sv-sentence-accent { padding: 0 2px; }
+.sv-recall-meaning {
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.45;
+  color: var(--text-normal);
+  margin-bottom: 6px;
+}
+.sv-phrase-notes { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.sv-phrase-note, .sv-wc-note {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.sv-phrase-note-label, .sv-wc-note-label {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 6px;
+  color: var(--sv-pen);
+  background: var(--sv-pen-soft);
+}
+.sv-wc-notes { display: flex; flex-direction: column; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.sv-practice-root button.sv-option-card .sv-option-phrase {
+  font-family: var(--sv-serif);
+  font-size: 17px;
+  font-weight: 600;
+}
+.sv-options-phrases button.sv-option-card { min-height: 60px; align-items: center; }
+.sv-compose-input {
+  width: 100%;
+  min-height: 92px;
+  resize: vertical;
+  padding: 12px 14px;
+  border-radius: 14px;
+  font-size: 15px;
+  line-height: 1.55;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+}
+.sv-compose-input:focus { border-color: var(--sv-pen); box-shadow: 0 0 0 3px var(--sv-pen-soft); }
+.sv-compose-refs { display: flex; flex-direction: column; gap: 8px; }
