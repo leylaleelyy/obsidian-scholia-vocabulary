@@ -1989,7 +1989,6 @@ var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
     const s = this.store.settings;
-    containerEl.createEl("h2", { text: "Scholia Vocabulary" });
     new import_obsidian5.Setting(containerEl).setName("Interface language / \u754C\u9762\u8BED\u8A00").addDropdown(
       (d) => d.addOption("zh", "\u4E2D\u6587").addOption("en", "English").setValue(s.lang).onChange(async (v) => {
         s.lang = v;
@@ -2027,7 +2026,7 @@ var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
         await this.store.save();
       })
     );
-    containerEl.createEl("h3", { text: "Word Wise / \u884C\u95F4\u91CA\u4E49" });
+    new import_obsidian5.Setting(containerEl).setName("Word Wise / \u884C\u95F4\u91CA\u4E49").setHeading();
     new import_obsidian5.Setting(containerEl).setName("Enable Word Wise / \u542F\u7528\u884C\u95F4\u91CA\u4E49").setDesc(
       "Show concise inline glosses above unmastered saved words (and AI-scanned difficult words). Mastered words stay clean."
     ).addToggle(
@@ -2048,8 +2047,8 @@ var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
         await this.store.save();
       })
     );
-    containerEl.createEl("h3", { text: "AI Dictionary Lookup / AI \u67E5\u8BCD\u914D\u7F6E" });
-    new import_obsidian5.Setting(containerEl).setName("AI Provider").addDropdown(
+    new import_obsidian5.Setting(containerEl).setName("AI dictionary lookup / AI \u67E5\u8BCD\u914D\u7F6E").setHeading();
+    new import_obsidian5.Setting(containerEl).setName("AI provider").addDropdown(
       (d) => d.addOption("openai", "OpenAI Compatible").addOption("anthropic", "Anthropic Claude").setValue(s.aiProvider).onChange(async (v) => {
         s.aiProvider = v;
         if (v === "anthropic" && s.aiBaseUrl.includes("openai.com")) {
@@ -2075,7 +2074,7 @@ var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
         await this.store.save();
       })
     );
-    new import_obsidian5.Setting(containerEl).setName("API Key").setDesc("Stored locally in Obsidian plugin data.json.").addText((tx) => {
+    new import_obsidian5.Setting(containerEl).setName("API key").setDesc("Stored locally in Obsidian plugin data.json.").addText((tx) => {
       tx.inputEl.type = "password";
       tx.setPlaceholder("sk-...").setValue(s.aiApiKey).onChange(async (v) => {
         s.aiApiKey = v.trim();

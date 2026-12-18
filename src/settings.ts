@@ -15,8 +15,6 @@ export class ScholiaSettingTab extends PluginSettingTab {
     containerEl.empty();
     const s = this.store.settings;
 
-    containerEl.createEl("h2", { text: "Scholia Vocabulary" });
-
     new Setting(containerEl)
       .setName("Interface language / 界面语言")
       .addDropdown((d) =>
@@ -90,7 +88,7 @@ export class ScholiaSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h3", { text: "Word Wise / 行间释义" });
+    new Setting(containerEl).setName("Word Wise / 行间释义").setHeading();
 
     new Setting(containerEl)
       .setName("Enable Word Wise / 启用行间释义")
@@ -134,10 +132,10 @@ export class ScholiaSettingTab extends PluginSettingTab {
           })
       );
 
-    containerEl.createEl("h3", { text: "AI Dictionary Lookup / AI 查词配置" });
+    new Setting(containerEl).setName("AI dictionary lookup / AI 查词配置").setHeading();
 
     new Setting(containerEl)
-      .setName("AI Provider")
+      .setName("AI provider")
       .addDropdown((d) =>
         d
           .addOption("openai", "OpenAI Compatible")
@@ -182,7 +180,7 @@ export class ScholiaSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("API Key")
+      .setName("API key")
       .setDesc("Stored locally in Obsidian plugin data.json.")
       .addText((tx) => {
         tx.inputEl.type = "password";

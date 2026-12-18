@@ -24,6 +24,16 @@ An editorial, context-first vocabulary notebook, **Word Wise** inline gloss read
   - Import & export Scholia/Gloss-compatible JSON.
   - Export vocabulary cards as native Obsidian Markdown notes with YAML frontmatter and `[[wikilinks]]` back to source notes.
 
+## Network use & privacy
+
+This plugin works offline except for word lookups:
+
+- **Free dictionary fallback** — when no AI provider is configured, the selected word is sent to [Free Dictionary API](https://dictionaryapi.dev/) (`api.dictionaryapi.dev`) to fetch pronunciation and meaning.
+- **AI provider (optional)** — if you configure one, the selected word, its context sentence, and (for *Word Wise: Analyze current note with AI*) the text of the current note are sent to the endpoint you set (OpenAI-compatible or Anthropic). This requires your own account and API key with that provider, and usage may be billed by them.
+- Your API key is stored locally in the plugin's `data.json` inside your vault and is only sent to the endpoint you configured.
+- Pronunciation uses your device's built-in speech synthesis; no audio is downloaded.
+- No telemetry or analytics are collected.
+
 ## Installation
 
 ### Manual Installation
