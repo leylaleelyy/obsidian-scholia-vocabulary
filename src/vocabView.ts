@@ -327,10 +327,13 @@ export class VocabItemView extends ItemView {
           box.createDiv({ cls: "sv-wc-sentence", text: s.sentence });
         }
         if (s.title || s.articleId) {
+          const label = s.title || s.articleId;
           const linkBtn = box.createEl("button", {
             cls: "sv-wc-source-link",
-            text: `${s.title || s.articleId} ↗`,
+            attr: { title: label, "aria-label": label },
           });
+          linkBtn.createSpan({ cls: "sv-wc-source-title", text: label });
+          linkBtn.createSpan({ cls: "sv-wc-source-arrow", text: "↗" });
           linkBtn.addEventListener("click", () => void this.openSource(s));
         }
       }

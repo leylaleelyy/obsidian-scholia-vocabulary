@@ -470,6 +470,8 @@
 }
 
 .sv-card {
+  min-width: 0;
+  overflow: hidden;
   background: var(--background-secondary);
   border: 1px solid var(--background-modifier-border);
   border-radius: 16px;
@@ -559,6 +561,12 @@
 
 .sv-view-root button.sv-wc-source-link {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  text-align: left;
   background-color: transparent;
   box-shadow: none;
   border: none;
@@ -567,6 +575,23 @@
   font-size: 12px;
   color: var(--text-faint);
   cursor: pointer;
+}
+
+.sv-wc-source-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sv-wc-source-arrow {
+  flex: none;
+}
+
+.sv-wc-source-box,
+.sv-wc-sentence {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .sv-view-root button.sv-wc-source-link:hover {

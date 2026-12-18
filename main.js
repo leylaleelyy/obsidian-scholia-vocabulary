@@ -2741,10 +2741,13 @@ var VocabItemView = class extends import_obsidian7.ItemView {
           box.createDiv({ cls: "sv-wc-sentence", text: s.sentence });
         }
         if (s.title || s.articleId) {
+          const label = s.title || s.articleId;
           const linkBtn = box.createEl("button", {
             cls: "sv-wc-source-link",
-            text: `${s.title || s.articleId} \u2197`
+            attr: { title: label, "aria-label": label }
           });
+          linkBtn.createSpan({ cls: "sv-wc-source-title", text: label });
+          linkBtn.createSpan({ cls: "sv-wc-source-arrow", text: "\u2197" });
           linkBtn.addEventListener("click", () => void this.openSource(s));
         }
       }
