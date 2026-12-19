@@ -22,7 +22,7 @@ __export(main_exports, {
   default: () => ScholiaVocabularyPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian8 = require("obsidian");
+var import_obsidian13 = require("obsidian");
 
 // src/addWordModal.ts
 var import_obsidian2 = require("obsidian");
@@ -1016,10 +1016,2305 @@ var SpeechController = class {
 var SoundFX = new SoundFXController();
 var Speech = new SpeechController();
 
+// src/glossController.ts
+var import_obsidian4 = require("obsidian");
+
+// src/glossAi.ts
+var import_obsidian3 = require("obsidian");
+var GLOSS_ACTIONS = {
+  ask: { label: "Ask", labelZh: "\u63D0\u95EE", hint: "Type any question about it", hintZh: "\u8F93\u5165\u4EFB\u4F55\u95EE\u9898" },
+  explain: { label: "Explain", labelZh: "\u89E3\u91CA", hint: "What it means here, and why it is here", hintZh: "\u8BED\u5883\u542B\u4E49\u4E0E\u4F5C\u7528" },
+  define: { label: "Dictionary", labelZh: "\u8BCD\u5178", hint: "Contextual dictionary \xB7 \u8BED\u5883\u8BCD\u5178", hintZh: "\u8BED\u5883\u8BCD\u5178\u91CA\u4E49" },
+  simplify: { label: "Analyze", labelZh: "\u7CBE\u6790", hint: "Sentence study \xB7 \u7B80\u5316\u3001\u7FFB\u8BD1\u4E0E\u8BED\u6CD5\u5206\u6790", hintZh: "\u7B80\u5316\u3001\u7FFB\u8BD1\u4E0E\u8BED\u6CD5\u5206\u6790" },
+  illustrate: { label: "Illustrate", labelZh: "\u914D\u56FE", hint: "Explain with a generated diagram or picture", hintZh: "\u751F\u6210\u56FE\u89E3\u5E76\u89E3\u91CA" },
+  check: { label: "Fact-check", labelZh: "\u6838\u67E5", hint: "Does it still hold up? Searches the web", hintZh: "\u8054\u7F51\u6838\u67E5\u4E8B\u5B9E" },
+  connect: { label: "Related", labelZh: "\u5173\u8054", hint: "Where else the text takes this up", hintZh: "\u8054\u7CFB\u4E0A\u4E0B\u6587" },
+  counter: { label: "Counterpoint", labelZh: "\u53CD\u65B9", hint: "The strongest objection to it", hintZh: "\u6700\u5F3A\u53CD\u9A73\u89C6\u89D2" }
+};
+var ARTICLE_QUESTIONS = [
+  "What is the core argument, in three sentences?",
+  "What evidence does the author lean on most?",
+  "What would a sharp skeptic say?"
+];
+var isShortSelection = (quote) => quote.trim().split(/\s+/).filter(Boolean).length <= 4;
+function languageInstruction(lang) {
+  if (lang === "en") {
+    return "Respond in clear, natural English.";
+  }
+  return "Respond in natural, concise Simplified Chinese (\u7B80\u4F53\u4E2D\u6587). Keep key English terms or original quotes in English where helpful.";
+}
+var LENGTHS = {
+  short: "Length: very short. One to three sentences, under 50 words, unless a list of pointers is asked for.",
+  normal: "Length: concise. Under 90 words unless the task asks for more.",
+  long: "Length: thorough. Up to about 180 words, still with no filler."
+};
+var TASKS = {
+  explain: "Explain what this passage means and what work it is doing at this point in the text. If it names a person, organisation, place or work, say who or what it is. If it uses archaic phrasing or a metaphor, unpack it; if it does not, do not mention it. 2 to 4 sentences.",
+  define: "Define this as it is used here, in one or two sentences. Only if it is archaic, technical or used in an unusual sense, say so and give the plain modern equivalent. Never remark that a word is standard, common or not archaic.",
+  simplify: "Rewrite this in plain, modern language that keeps the full meaning. Then add one short line on the point it makes.",
+  illustrate: "Explain this passage clearly and visually. Use the generate_image tool if available to create one clean educational illustration or diagram that clarifies the core idea, mechanism, or scene, then write a concise explanation (2 to 4 sentences) that guides the reader through what the illustration shows.",
+  check: "Does this still hold up? Compare it with current knowledge: say what has held up, what has changed, and how confident you are. This task is mostly outside the text, so mark it as such. 3 to 5 sentences.",
+  connect: "Where else does the text develop, support or complicate this? Give 2 to 4 pointers as a list, each one line that starts with its citation, like [\xB612].",
+  counter: "Give the strongest objection or alternative reading a sharp critic would raise against this, in 2 or 3 sentences. Then one line on how the author might answer."
+};
+function systemForDoc(doc) {
+  const body = doc.paras.map((p) => `[\xB6${p.n}] ${p.text}`).join("\n\n");
+  return `You are Gloss, a reading companion. You write short notes in the margin of a text someone is studying closely. Think of a sharp, generous scholar leaning over their shoulder.
+
+THE TEXT: "${doc.title}".
+Paragraphs are numbered [\xB6n]; the reader sees the same numbers in the margin.${doc.partial ? "\nOnly part of a long text is included below; say so if a question needs the rest." : ""}
+
+<text>
+${body}
+</text>
+
+How to write a gloss:
+- Answer directly. No preamble, no restating the question, no sign-off.
+- Lead with the answer and mark it: wrap the words a skimmer most needs (the direct answer itself, from a few words up to one sentence) in ==double equals==, exactly once per reply. Example: "==It is a joke at his own expense.== The line before ..." Never mark a citation or a whole paragraph.
+- Plain, vivid prose. Short paragraphs. Use a list only for several distinct pointers.
+- Keep to the length the reader asked for (given after the text). Brevity is respect for their attention.
+- When you refer to the text, cite it inline as [\xB6n]. Only cite paragraphs that exist above.
+- Keep the author's meaning separate from outside knowledge. When you bring in something the text does not say, mark it, for example "Outside the text, ...".
+- If something is uncertain or disputed, say so plainly.
+- Use **bold** sparingly for a key term. Never use headings.
+- Never use em dashes or en dashes. Use commas, colons, parentheses or a plain hyphen.`;
+}
+function wherePara(t) {
+  if (t.from && t.to && t.to !== t.from) return `[\xB6${t.from}] to [\xB6${t.to}]`;
+  if (t.from) return `[\xB6${t.from}]`;
+  return "";
+}
+function firstTurnPrompt(t) {
+  if (t.quote) {
+    const loc = wherePara(t);
+    const head = `The reader selected this${loc ? ` in ${loc}` : ""}:
+\xAB${t.quote.trim()}\xBB`;
+    if (t.action === "ask") {
+      return `${head}
+
+Their question: ${t.question?.trim() || "What should I understand here?"}`;
+    }
+    return `${head}
+
+Task: ${TASKS[t.action]}`;
+  }
+  const at = t.at ? `The reader is currently around [\xB6${t.at}].
+
+` : "";
+  return `${at}Their question about the whole text: ${t.question?.trim() || "What is this text about?"}`;
+}
+var TOOL_NOTE = `You can call web_search. Use it when the question turns on something the text does not explain: a specific person, organisation, place, work or event named in the selection, or anything that may have changed since the text was written. Do not use it for what the text says or for plain word meanings. If you use it, call it straight away, with no words before the call. Cite what a result says as [1], [2] and keep [\xB6n] for the text.`;
+var IMAGE_TOOL_AUTO = `You can also call generate_image to create an explanatory illustration or diagram. Use it when the reader asks for a picture, diagram, chart, or visual explanation, or when a visual diagram genuinely clarifies a complex spatial, structural, or conceptual idea. Do not generate an image for simple word definitions or straightforward text questions. If you call generate_image, call it straight away with no words before the call, then write your explanation referencing the illustration.`;
+var IMAGE_TOOL_FORCE = `The reader specifically asked for an illustrated explanation. Call generate_image straight away (with no preamble text before the tool call) to create one clear educational illustration or diagram for this question, then explain the answer clearly while referring to what the illustration shows.`;
+function webBlock(sources, excerpts, today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)) {
+  const list = sources.map((s, i) => `[${s.n}] ${s.title} (${s.site}${s.date ? `, ${s.date}` : ""})
+${excerpts[i] ?? ""}`).join("\n\n");
+  return `WEB RESULTS, searched ${today} for this question:
+
+${list}
+
+How to use them: they are outside the text, so say so. Cite a web result inline as [1] or [2], next to the claim it supports, and keep [\xB6n] for what the text itself says. Only cite what a result actually states. Prefer recent, primary sources; if the results disagree or do not settle the question, say that plainly.`;
+}
+function buildGlossMessages(doc, thread, history = [], length = "normal", language = "zh-CN", opts) {
+  const msgs = [
+    { role: "system", content: systemForDoc(doc) },
+    { role: "system", content: LENGTHS[length] },
+    { role: "system", content: languageInstruction(language) }
+  ];
+  if (opts?.webContext) msgs.push({ role: "system", content: opts.webContext });
+  if (opts?.enableWebTool) msgs.push({ role: "system", content: TOOL_NOTE });
+  if (opts?.illustrateTool === "force") msgs.push({ role: "system", content: IMAGE_TOOL_FORCE });
+  else if (opts?.illustrateTool === "auto") msgs.push({ role: "system", content: IMAGE_TOOL_AUTO });
+  msgs.push({ role: "user", content: firstTurnPrompt(thread) });
+  for (const m of history.slice(-12)) {
+    const prev = msgs[msgs.length - 1];
+    if (prev && prev.role === m.role) {
+      prev.content += `
+
+${m.content}`;
+    } else {
+      msgs.push({ role: m.role, content: m.content });
+    }
+  }
+  return msgs;
+}
+function prepareDocPayload(title, allParas, focusPara) {
+  const totalChars = allParas.reduce((acc, p) => acc + p.text.length + 12, 0);
+  if (totalChars <= 36e3) {
+    return { title, paras: allParas, partial: false };
+  }
+  const idx = focusPara ? Math.max(0, allParas.findIndex((p) => p.n >= focusPara)) : 0;
+  const picked = [];
+  let used = 0;
+  let left = idx;
+  let right = idx + 1;
+  while ((left >= 0 || right < allParas.length) && used < 34e3) {
+    if (left >= 0) {
+      picked.unshift(allParas[left]);
+      used += allParas[left].text.length + 12;
+      left--;
+    }
+    if (right < allParas.length && used < 34e3) {
+      picked.push(allParas[right]);
+      used += allParas[right].text.length + 12;
+      right++;
+    }
+  }
+  return { title, paras: picked, partial: true };
+}
+function isWebSearchConfigured(s) {
+  return s.webSearchProvider !== "none" && Boolean(s.webSearchApiKey.trim() || s.webSearchBaseUrl.trim());
+}
+async function runWebSearch(query, settings) {
+  const q = query.trim();
+  if (!q || settings.webSearchProvider === "none") return { sources: [], excerpts: [] };
+  const key = settings.webSearchApiKey.trim();
+  const base = settings.webSearchBaseUrl.trim().replace(/\/+$/, "");
+  if (settings.webSearchProvider === "tavily") {
+    const url2 = base || "https://api.tavily.com/search";
+    const res2 = await (0, import_obsidian3.requestUrl)({
+      url: url2,
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        api_key: key,
+        query: q,
+        search_depth: "basic",
+        max_results: 5
+      }),
+      throw: false
+    });
+    if (res2.status < 200 || res2.status >= 300) {
+      throw new Error(`Tavily search failed (${res2.status})`);
+    }
+    const items2 = Array.isArray(res2.json?.results) ? res2.json.results : [];
+    const sources2 = [];
+    const excerpts2 = [];
+    items2.slice(0, 5).forEach((item, i) => {
+      const link = String(item.url ?? "");
+      sources2.push({
+        n: i + 1,
+        title: String(item.title ?? link),
+        site: safeHost(link),
+        url: link
+      });
+      excerpts2.push(String(item.content ?? "").slice(0, 500));
+    });
+    return { sources: sources2, excerpts: excerpts2 };
+  }
+  if (settings.webSearchProvider === "exa") {
+    const url2 = base || "https://api.exa.ai/search";
+    const res2 = await (0, import_obsidian3.requestUrl)({
+      url: url2,
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": key
+      },
+      body: JSON.stringify({
+        query: q,
+        numResults: 5,
+        contents: { highlights: { numSentences: 3 } }
+      }),
+      throw: false
+    });
+    if (res2.status < 200 || res2.status >= 300) {
+      throw new Error(`Exa search failed (${res2.status})`);
+    }
+    const items2 = Array.isArray(res2.json?.results) ? res2.json.results : [];
+    const sources2 = [];
+    const excerpts2 = [];
+    items2.slice(0, 5).forEach((item, i) => {
+      const link = String(item.url ?? "");
+      const highlights = Array.isArray(item.highlights) ? item.highlights.join(" ") : "";
+      sources2.push({
+        n: i + 1,
+        title: String(item.title ?? link),
+        site: safeHost(link),
+        url: link,
+        date: typeof item.publishedDate === "string" ? item.publishedDate.slice(0, 10) : void 0
+      });
+      excerpts2.push((highlights || String(item.text ?? "")).slice(0, 500));
+    });
+    return { sources: sources2, excerpts: excerpts2 };
+  }
+  if (settings.webSearchProvider === "serper") {
+    const url2 = base || "https://google.serper.dev/search";
+    const res2 = await (0, import_obsidian3.requestUrl)({
+      url: url2,
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-API-KEY": key
+      },
+      body: JSON.stringify({ q, num: 5 }),
+      throw: false
+    });
+    if (res2.status < 200 || res2.status >= 300) {
+      throw new Error(`Serper search failed (${res2.status})`);
+    }
+    const items2 = Array.isArray(res2.json?.organic) ? res2.json.organic : [];
+    const sources2 = [];
+    const excerpts2 = [];
+    items2.slice(0, 5).forEach((item, i) => {
+      const link = String(item.link ?? "");
+      sources2.push({
+        n: i + 1,
+        title: String(item.title ?? link),
+        site: safeHost(link),
+        url: link,
+        date: typeof item.date === "string" ? item.date : void 0
+      });
+      excerpts2.push(String(item.snippet ?? "").slice(0, 500));
+    });
+    return { sources: sources2, excerpts: excerpts2 };
+  }
+  const url = base;
+  if (!url) throw new Error("Custom web search Base URL is empty.");
+  const res = await (0, import_obsidian3.requestUrl)({
+    url,
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...key ? { authorization: `Bearer ${key}` } : {}
+    },
+    body: JSON.stringify({ query: q, limit: 5 }),
+    throw: false
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Web search failed (${res.status})`);
+  }
+  const items = Array.isArray(res.json?.results) ? res.json.results : [];
+  const sources = [];
+  const excerpts = [];
+  items.slice(0, 5).forEach((item, i) => {
+    const link = String(item.url ?? "");
+    sources.push({
+      n: i + 1,
+      title: String(item.title ?? link),
+      site: safeHost(link),
+      url: link
+    });
+    excerpts.push(String(item.content ?? item.snippet ?? "").slice(0, 500));
+  });
+  return { sources, excerpts };
+}
+function safeHost(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+function isImageGenConfigured(s) {
+  return s.imageGenProvider !== "none" && Boolean(s.imageGenApiKey.trim() || s.imageGenBaseUrl.trim());
+}
+async function runImageGeneration(prompt, settings) {
+  const p = prompt.trim();
+  if (!p || settings.imageGenProvider === "none") {
+    throw new Error("Image generation is not configured.");
+  }
+  const key = settings.imageGenApiKey.trim();
+  const base = settings.imageGenBaseUrl.trim().replace(/\/+$/, "");
+  if (settings.imageGenProvider === "gemini") {
+    const model2 = settings.imageGenModel.trim() || "imagen-3.0-generate-002";
+    const apiBase = base || "https://generativelanguage.googleapis.com/v1beta";
+    const url2 = `${apiBase}/models/${encodeURIComponent(model2)}:predict`;
+    const res2 = await (0, import_obsidian3.requestUrl)({
+      url: url2,
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": key
+      },
+      body: JSON.stringify({
+        instances: [{ prompt: p }],
+        parameters: { sampleCount: 1, aspectRatio: "16:9" }
+      }),
+      throw: false
+    });
+    if (res2.status < 200 || res2.status >= 300) {
+      throw new Error(extractAIErrorMessage(res2.status, res2.json, res2.text ?? ""));
+    }
+    const b64 = res2.json?.predictions?.[0]?.bytesBase64Encoded;
+    const mime = res2.json?.predictions?.[0]?.mimeType || "image/png";
+    if (typeof b64 !== "string" || !b64) {
+      throw new Error("Gemini Imagen returned no image data.");
+    }
+    return { dataUrl: `data:${mime};base64,${b64}`, prompt: p };
+  }
+  const defaultBase = settings.imageGenProvider === "siliconflow" ? "https://api.siliconflow.cn/v1" : "https://api.openai.com/v1";
+  const defaultModel = settings.imageGenProvider === "siliconflow" ? "Kwai-Kolors/Kolors" : "dall-e-3";
+  const rawBase = base || defaultBase;
+  const url = /\/images\/generations$/i.test(rawBase) ? rawBase : `${rawBase}/images/generations`;
+  const model = settings.imageGenModel.trim() || defaultModel;
+  const body = {
+    model,
+    prompt: p,
+    n: 1
+  };
+  if (settings.imageGenProvider === "openai" && !/gpt-image/i.test(model)) {
+    body.response_format = "b64_json";
+  }
+  if (settings.imageGenProvider === "siliconflow") {
+    body.image_size = "1024x576";
+  }
+  const res = await (0, import_obsidian3.requestUrl)({
+    url,
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...key ? { authorization: `Bearer ${key}` } : {}
+    },
+    body: JSON.stringify(body),
+    throw: false
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(extractAIErrorMessage(res.status, res.json, res.text ?? ""));
+  }
+  const first = res.json?.data?.[0];
+  if (typeof first?.b64_json === "string" && first.b64_json) {
+    return { dataUrl: `data:image/png;base64,${first.b64_json}`, prompt: p };
+  }
+  if (typeof first?.url === "string" && first.url) {
+    return { dataUrl: first.url, prompt: p };
+  }
+  throw new Error("Image API returned no image URL or base64 data.");
+}
+var OPENAI_TOOLS = {
+  web_search: {
+    type: "function",
+    function: {
+      name: "web_search",
+      description: "Search the web for current facts, people, organizations, works, or events outside the text.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Concise web search query" }
+        },
+        required: ["query"]
+      }
+    }
+  },
+  generate_image: {
+    type: "function",
+    function: {
+      name: "generate_image",
+      description: "Generate an educational illustration or diagram to explain the passage visually.",
+      parameters: {
+        type: "object",
+        properties: {
+          prompt: {
+            type: "string",
+            description: "Detailed visual prompt in English for an educational diagram or illustration"
+          }
+        },
+        required: ["prompt"]
+      }
+    }
+  }
+};
+async function streamGlossChat(messages, config, opts) {
+  if (!isAIConfigured(config)) {
+    const preset2 = getAIProviderPreset(config.provider);
+    throw new Error(
+      preset2.requiresApiKey ? `Please configure an API key for ${preset2.name} in Scholia settings.` : `Please configure Base URL & Model for ${preset2.name} in Scholia settings.`
+    );
+  }
+  const preset = getAIProviderPreset(config.provider);
+  const rawBase = (config.baseUrl.trim() || preset.defaultBaseUrl).replace(/\/+$/, "");
+  const useOpenAICompatForGemini = preset.protocol === "gemini" && /\/openai(?:\/v1)?$/i.test(rawBase);
+  const protocol = useOpenAICompatForGemini ? "openai" : preset.protocol;
+  const model = config.model.trim() || preset.defaultModel;
+  const maxTokens = opts.maxTokens ?? 1100;
+  const temperature = opts.temperature ?? 0.4;
+  if (protocol !== "openai") {
+    return runNonOpenAIStreamOrFallback(messages, config, protocol, model, maxTokens, temperature, opts);
+  }
+  const apiKey = config.apiKey.trim();
+  const url = /\/chat\/completions$/i.test(rawBase) ? rawBase : `${rawBase}/chat/completions`;
+  const headers = { "content-type": "application/json" };
+  if (apiKey) headers.authorization = `Bearer ${apiKey}`;
+  if (config.provider === "openrouter") {
+    headers["HTTP-Referer"] = "https://github.com/leylaleelyy/obsidian-scholia-vocabulary";
+    headers["X-Title"] = "Scholia Vocabulary";
+  }
+  const tools = [];
+  if (opts.enableWebTool && isWebSearchConfigured(opts.settings)) tools.push(OPENAI_TOOLS.web_search);
+  if (opts.enableImageTool && isImageGenConfigured(opts.settings)) tools.push(OPENAI_TOOLS.generate_image);
+  const workingMessages = [...messages];
+  let totalPrompt = 0;
+  let totalCompletion = 0;
+  let totalCached = 0;
+  for (let round = 0; round < 3; round++) {
+    const reasoning = isReasoningModel(model);
+    const openaiNewTokenParam = config.provider === "openai" && (/^(?:o1|o3|o4)(?:[-.]|$)/i.test(model) || /^gpt-5(?:[-.]|$)/i.test(model));
+    const body = {
+      model,
+      messages: workingMessages,
+      stream: true
+    };
+    if (reasoning) {
+      const budget = Math.max(maxTokens, 2048);
+      if (openaiNewTokenParam) body.max_completion_tokens = budget;
+      else body.max_tokens = budget;
+    } else {
+      body.temperature = temperature;
+      body.max_tokens = maxTokens;
+    }
+    if (config.provider === "qwen" && /^qwen3/i.test(model)) {
+      body.enable_thinking = false;
+    }
+    if (!reasoning && (config.provider === "deepseek" || /deepseek\.com/i.test(rawBase) || /^deepseek-flash$/i.test(model))) {
+      body.thinking = { type: "disabled" };
+    }
+    if (tools.length > 0 && round < 2) {
+      body.tools = tools;
+      body.tool_choice = "auto";
+    }
+    const roundResult = await executeOpenAIStreamRound(url, headers, body, opts);
+    if (roundResult.usage) {
+      totalPrompt += roundResult.usage.prompt;
+      totalCompletion += roundResult.usage.completion;
+      totalCached += roundResult.usage.cached ?? 0;
+    }
+    if (roundResult.toolCalls.length > 0 && round < 2) {
+      opts.onReset?.();
+      workingMessages.push({
+        role: "assistant",
+        content: roundResult.text || "",
+        tool_calls: roundResult.toolCalls
+      });
+      for (const tc of roundResult.toolCalls) {
+        let args = {};
+        try {
+          args = JSON.parse(tc.function.arguments || "{}");
+        } catch {
+          args = {};
+        }
+        if (tc.function.name === "web_search") {
+          const query = String(args.query ?? "").trim();
+          opts.onSearching?.(query);
+          try {
+            const found = await runWebSearch(query, opts.settings);
+            if (found.sources.length > 0) opts.onWebSources?.(found.sources);
+            workingMessages.push({
+              role: "tool",
+              tool_call_id: tc.id,
+              content: found.sources.length > 0 ? webBlock(found.sources, found.excerpts) : "No web results found."
+            });
+          } catch (e) {
+            workingMessages.push({
+              role: "tool",
+              tool_call_id: tc.id,
+              content: `Web search failed: ${e instanceof Error ? e.message : String(e)}`
+            });
+          }
+        } else if (tc.function.name === "generate_image") {
+          const imgPrompt = String(args.prompt ?? "").trim();
+          opts.onGeneratingImage?.(imgPrompt);
+          try {
+            const img = await runImageGeneration(imgPrompt, opts.settings);
+            opts.onImage?.(img);
+            workingMessages.push({
+              role: "tool",
+              tool_call_id: tc.id,
+              content: "Illustration generated and shown to the reader."
+            });
+          } catch (e) {
+            workingMessages.push({
+              role: "tool",
+              tool_call_id: tc.id,
+              content: `Image generation failed: ${e instanceof Error ? e.message : String(e)}`
+            });
+          }
+        }
+      }
+      continue;
+    }
+    return {
+      text: roundResult.text,
+      model,
+      truncated: roundResult.finishReason === "length",
+      tokens: totalPrompt || totalCompletion ? { prompt: totalPrompt, completion: totalCompletion, ...totalCached ? { cached: totalCached } : {} } : void 0
+    };
+  }
+  return { text: "", model };
+}
+async function executeOpenAIStreamRound(url, headers, body, opts) {
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ ...body, stream_options: { include_usage: true } }),
+      signal: opts.signal
+    });
+    if (res.status === 400 && (body.tools || true)) {
+      const retryBody = { ...body };
+      delete retryBody.tools;
+      delete retryBody.tool_choice;
+      const retryRes = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(retryBody),
+        signal: opts.signal
+      });
+      if (!retryRes.ok) {
+        const errText = await retryRes.text();
+        let errJson = null;
+        try {
+          errJson = JSON.parse(errText);
+        } catch {
+        }
+        throw new Error(extractAIErrorMessage(retryRes.status, errJson, errText));
+      }
+      return parseOpenAISSE(retryRes, opts);
+    }
+    if (!res.ok) {
+      const errText = await res.text();
+      let errJson = null;
+      try {
+        errJson = JSON.parse(errText);
+      } catch {
+      }
+      throw new Error(extractAIErrorMessage(res.status, errJson, errText));
+    }
+    return parseOpenAISSE(res, opts);
+  } catch (err) {
+    if (opts.signal?.aborted) throw err;
+    const fallbackBody = { ...body, stream: false };
+    delete fallbackBody.stream_options;
+    const res = await (0, import_obsidian3.requestUrl)({
+      url,
+      method: "POST",
+      headers,
+      body: JSON.stringify(fallbackBody),
+      throw: false
+    });
+    let parsedJson = null;
+    try {
+      parsedJson = res.json;
+    } catch {
+    }
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(extractAIErrorMessage(res.status, parsedJson, res.text ?? ""));
+    }
+    const text = extractAIResponseText(parsedJson, "openai");
+    if (text) opts.onDelta(text);
+    const obj = parsedJson ?? {};
+    const choices = Array.isArray(obj.choices) ? obj.choices : [];
+    const first = choices[0];
+    const usage = obj.usage;
+    return {
+      text,
+      finishReason: first?.finish_reason,
+      toolCalls: first?.message?.tool_calls ?? [],
+      usage: usage ? {
+        prompt: usage.prompt_tokens ?? 0,
+        completion: usage.completion_tokens ?? 0,
+        cached: usage.prompt_tokens_details?.cached_tokens
+      } : void 0
+    };
+  }
+}
+async function parseOpenAISSE(res, opts) {
+  const reader = res.body?.getReader();
+  if (!reader) {
+    const json = await res.json();
+    const text = extractAIResponseText(json, "openai");
+    if (text) opts.onDelta(text);
+    return { text, toolCalls: [] };
+  }
+  const decoder = new TextDecoder();
+  let buf = "";
+  let fullText = "";
+  let finishReason;
+  let usage;
+  const tcMap = /* @__PURE__ */ new Map();
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split("\n");
+    buf = lines.pop() ?? "";
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      let chunk;
+      try {
+        chunk = JSON.parse(payload);
+      } catch {
+        continue;
+      }
+      if (chunk.usage && typeof chunk.usage === "object") {
+        const u = chunk.usage;
+        usage = {
+          prompt: u.prompt_tokens ?? 0,
+          completion: u.completion_tokens ?? 0,
+          cached: u.prompt_tokens_details?.cached_tokens
+        };
+      }
+      const choices = Array.isArray(chunk.choices) ? chunk.choices : [];
+      const c0 = choices[0];
+      if (!c0) continue;
+      if (c0.finish_reason) finishReason = c0.finish_reason;
+      const delta = c0.delta;
+      if (!delta) continue;
+      if (typeof delta.content === "string" && delta.content) {
+        fullText += delta.content;
+        opts.onDelta(delta.content);
+      }
+      if (Array.isArray(delta.tool_calls)) {
+        for (const tc of delta.tool_calls) {
+          const idx = tc.index ?? 0;
+          const prev = tcMap.get(idx) ?? { id: tc.id || `tc_${idx}`, name: "", args: "" };
+          if (tc.id) prev.id = tc.id;
+          if (tc.function?.name) prev.name += tc.function.name;
+          if (tc.function?.arguments) prev.args += tc.function.arguments;
+          tcMap.set(idx, prev);
+        }
+      }
+    }
+  }
+  const toolCalls = Array.from(tcMap.values()).filter((t) => t.name).map((t) => ({
+    id: t.id,
+    type: "function",
+    function: { name: t.name, arguments: t.args }
+  }));
+  return { text: fullText, finishReason, usage, toolCalls };
+}
+async function runNonOpenAIStreamOrFallback(messages, config, protocol, model, maxTokens, temperature, opts) {
+  const sys = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+  const convo = messages.filter((m) => m.role === "user" || m.role === "assistant");
+  const lastUser = convo.map((m) => m.role === "user" ? m.content : `Assistant: ${m.content}`).join("\n\n");
+  const req = buildAIRequest(sys, lastUser, config, { maxTokens, temperature });
+  const res = await (0, import_obsidian3.requestUrl)({
+    url: req.url,
+    method: "POST",
+    headers: req.headers,
+    body: JSON.stringify(req.body),
+    throw: false
+  });
+  let parsedJson = null;
+  try {
+    parsedJson = res.json;
+  } catch {
+  }
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(extractAIErrorMessage(res.status, parsedJson, res.text ?? ""));
+  }
+  const text = extractAIResponseText(parsedJson, protocol);
+  if (text) opts.onDelta(text);
+  return { text, model };
+}
+var BRIEF_TASK = `Read the whole text and return JSON only, with this shape:
+{
+  "gist": "two sentences: what this text argues and why it matters",
+  "claims": [{ "text": "one sentence", "cite": 12 }],
+  "caveats": [{ "text": "one sentence", "cite": 40 }],
+  "sections": [{ "title": "2 to 5 words", "start": 1 }]
+}
+Rules:
+- 3 to 5 claims, each citing the single paragraph that best supports it.
+- 1 to 3 caveats: what a careful reader should keep in mind before relying on this text. Cite the paragraph that shows it, or 0 when about something left out.
+- 4 to 8 sections covering the text in order: "start" is the first paragraph number of each section, ascending.
+- Never use em dashes or en dashes.`;
+async function runGlossBrief(doc, language, config) {
+  const sys = `${systemForDoc(doc)}
+
+${languageInstruction(language)}
+
+Return valid JSON only, no markdown fences.`;
+  const raw = await callAI(sys, BRIEF_TASK, config, {
+    maxTokens: 1600,
+    temperature: 0.2,
+    jsonMode: true
+  });
+  const obj = parseJsonObject(raw);
+  const claims = Array.isArray(obj.claims) ? obj.claims.filter((c) => Boolean(c && typeof c === "object" && c.text)).map((c) => ({ text: String(c.text).trim(), cite: Number(c.cite ?? 0) || 0 })) : [];
+  const caveats = Array.isArray(obj.caveats) ? obj.caveats.filter((c) => Boolean(c && typeof c === "object" && c.text)).map((c) => ({ text: String(c.text).trim(), cite: Number(c.cite ?? 0) || 0 })) : [];
+  const sections = Array.isArray(obj.sections) ? obj.sections.filter((s) => Boolean(s && typeof s === "object" && s.title)).map((s) => ({ title: String(s.title).trim(), start: Number(s.start ?? 1) || 1 })) : [];
+  return {
+    articlePath: "",
+    updatedAt: Date.now(),
+    gist: String(obj.gist ?? "").trim(),
+    claims,
+    caveats,
+    sections
+  };
+}
+async function runLearnDefinition(selection, context, level, language, config) {
+  const nativeSpec = language === "en" ? "English" : config.nativeLanguage || "Chinese";
+  const schema = '{"word":"selected English word/phrase, in dictionary form","partOfSpeech":"noun/verb/idiom/etc","pronunciation":"IPA, or empty if unsure","english":"one concise contextual meaning in simple English","native":"meaning in the explanation language"}';
+  const sys = `You are a careful English reading tutor. The reader's level is CEFR ${level}. Explanation language: ${nativeSpec}. Always produce BOTH english and native fields. Use the supplied sentence context to identify the correct sense, including idioms. Do not invent pronunciation. Return ONLY valid JSON matching: ${schema}. No Markdown fences.`;
+  const raw = await callAI(
+    sys,
+    JSON.stringify({ selection: selection.trim(), context: context.slice(0, 6e3) }),
+    config,
+    { maxTokens: 900, temperature: 0.2, jsonMode: true }
+  );
+  const obj = parseJsonObject(raw);
+  return {
+    word: String(obj.word ?? selection).trim(),
+    partOfSpeech: String(obj.partOfSpeech ?? "").trim(),
+    pronunciation: String(obj.pronunciation ?? "").trim(),
+    english: String(obj.english ?? "").trim(),
+    native: String(obj.native ?? "").trim()
+  };
+}
+async function runLearnAnalysis(selection, context, level, language, config) {
+  const nativeSpec = language === "en" ? "English" : config.nativeLanguage || "Chinese";
+  const schema = '{"simplified":"faithful simpler ENGLISH rewrite; retain every claim, negation and qualifier","translation":"complete translation into the explanation language","chunks":["exact consecutive pieces of the ORIGINAL selection, split into thought groups"],"backbone":"core clause in English, followed by its explanation in the explanation language","grammar":[{"part":"exact original clause","explanation":"its grammar and function in the explanation language"}],"vocabulary":[{"word":"useful word/phrase appearing in the selection","partOfSpeech":"part of speech","pronunciation":"IPA or empty","english":"contextual English meaning","native":"meaning in the explanation language"}]}';
+  const sys = `You are a careful English reading tutor. The reader's level is CEFR ${level}. Use English suited to that level for simplification. Explanation language: ${nativeSpec}. Always produce BOTH English and native fields. Keep simplified text in English even when explanations are Chinese. Give at most 8 useful vocabulary entries. Return ONLY valid JSON matching: ${schema}. No Markdown fences.`;
+  const raw = await callAI(
+    sys,
+    JSON.stringify({ selection: selection.trim(), context: context.slice(0, 8e3) }),
+    config,
+    { maxTokens: 2600, temperature: 0.2, jsonMode: true }
+  );
+  const obj = parseJsonObject(raw);
+  const chunks = Array.isArray(obj.chunks) ? obj.chunks.map((c) => String(c).trim()).filter(Boolean) : [];
+  const grammar = Array.isArray(obj.grammar) ? obj.grammar.filter((g) => Boolean(g && typeof g === "object")).map((g) => ({
+    part: String(g.part ?? "").trim(),
+    explanation: String(g.explanation ?? "").trim()
+  })).filter((g) => g.part && g.explanation) : [];
+  const vocabulary = Array.isArray(obj.vocabulary) ? obj.vocabulary.filter((v) => Boolean(v && typeof v === "object")).map((v) => ({
+    word: String(v.word ?? "").trim(),
+    partOfSpeech: String(v.partOfSpeech ?? "").trim(),
+    pronunciation: String(v.pronunciation ?? "").trim(),
+    english: String(v.english ?? "").trim(),
+    native: String(v.native ?? "").trim()
+  })).filter((v) => v.word) : [];
+  return {
+    simplified: String(obj.simplified ?? "").trim(),
+    translation: String(obj.translation ?? "").trim(),
+    chunks,
+    backbone: String(obj.backbone ?? "").trim(),
+    grammar,
+    vocabulary
+  };
+}
+
+// src/glossModel.ts
+var MARKER_COLORS = ["yellow", "green", "blue", "pink"];
+function newId(prefix = "g") {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+function parseNoteParagraphs(raw) {
+  const lines = raw.split(/\r?\n/);
+  let startIdx = 0;
+  if (lines[0]?.trim() === "---") {
+    for (let i = 1; i < lines.length; i++) {
+      if (lines[i].trim() === "---" || lines[i].trim() === "...") {
+        startIdx = i + 1;
+        break;
+      }
+    }
+  }
+  const paras = [];
+  let buf = [];
+  let blockStartLine = startIdx + 1;
+  let inFence = false;
+  const flush = () => {
+    const text = buf.join("\n").trim();
+    if (text) {
+      paras.push({ n: paras.length + 1, line: blockStartLine, text });
+    }
+    buf = [];
+  };
+  for (let i = startIdx; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (/^(`{3,}|~{3,})/.test(trimmed)) {
+      inFence = !inFence;
+      if (buf.length === 0) blockStartLine = i + 1;
+      buf.push(line);
+      continue;
+    }
+    if (!inFence && trimmed === "") {
+      flush();
+      continue;
+    }
+    if (buf.length === 0) blockStartLine = i + 1;
+    buf.push(line);
+  }
+  flush();
+  return paras;
+}
+function findParaForLocation(paras, line, quote) {
+  if (typeof line === "number" && line > 0 && paras.length > 0) {
+    let matched = paras[0].n;
+    for (const p of paras) {
+      if (p.line <= line) matched = p.n;
+      else break;
+    }
+    return matched;
+  }
+  if (quote) {
+    const needle = quote.trim().replace(/\s+/g, " ").slice(0, 80).toLowerCase();
+    if (needle) {
+      for (const p of paras) {
+        if (p.text.replace(/\s+/g, " ").toLowerCase().includes(needle)) {
+          return p.n;
+        }
+      }
+    }
+  }
+  return void 0;
+}
+function exportGlossNotesMarkdown(title, articlePath, glosses, annotations, brief) {
+  const out = [`# ${title} \u2014 Scholia Notes`, ``, `Source: [[${articlePath.replace(/\.md$/i, "")}]]`, ``];
+  if (brief) {
+    out.push(`## Brief`, ``, brief.gist, ``);
+    if (brief.claims.length > 0) {
+      out.push(`### Key Claims`);
+      for (const c of brief.claims) {
+        out.push(`- ${c.text}${c.cite > 0 ? ` [\xB6${c.cite}]` : ""}`);
+      }
+      out.push(``);
+    }
+    if (brief.caveats.length > 0) {
+      out.push(`### Caveats`);
+      for (const c of brief.caveats) {
+        out.push(`- ${c.text}${c.cite > 0 ? ` [\xB6${c.cite}]` : ""}`);
+      }
+      out.push(``);
+    }
+  }
+  if (annotations.length > 0) {
+    out.push(`## Highlights & Notes`, ``);
+    for (const a of annotations) {
+      const loc = a.para ? `[\xB6${a.para}] ` : "";
+      out.push(`> ${loc}${a.quote}`);
+      if (a.note?.trim()) {
+        out.push(``, a.note.trim());
+      }
+      out.push(``);
+    }
+  }
+  if (glosses.length > 0) {
+    out.push(`## Glosses`, ``);
+    for (const g of glosses) {
+      const loc = g.fromPara ? `[\xB6${g.fromPara}] ` : g.atPara ? `[\xB6${g.atPara}] ` : "";
+      if (g.quote) out.push(`> ${loc}${g.quote}`, ``);
+      if (g.question) out.push(`**Q:** ${g.question}`, ``);
+      if (g.definition) {
+        const d = g.definition;
+        out.push(`**${d.word}** ${d.partOfSpeech ? `(${d.partOfSpeech}) ` : ""}${d.pronunciation || ""}`);
+        if (d.native) out.push(`- ${d.native}`);
+        if (d.english) out.push(`- ${d.english}`);
+        out.push(``);
+      } else if (g.analysis) {
+        const a = g.analysis;
+        if (a.simplified) out.push(`- **Simplified:** ${a.simplified}`);
+        if (a.translation) out.push(`- **Translation:** ${a.translation}`);
+        if (a.backbone) out.push(`- **Backbone:** ${a.backbone}`);
+        out.push(``);
+      } else {
+        for (const t of g.turns) {
+          if (t.role === "user") out.push(`**Follow-up:** ${t.text}`, ``);
+          else if (t.text) out.push(t.text, ``);
+        }
+      }
+      out.push(`---`, ``);
+    }
+  }
+  return out.join("\n").trim() + "\n";
+}
+
+// src/glossController.ts
+var GlossController = class {
+  constructor(app, store) {
+    this.app = app;
+    this.store = store;
+    this.controllers = /* @__PURE__ */ new Map();
+    this.activeId = null;
+    this.briefLoading = /* @__PURE__ */ new Set();
+    this.uiListeners = /* @__PURE__ */ new Set();
+  }
+  onUpdate(fn) {
+    this.uiListeners.add(fn);
+    return () => this.uiListeners.delete(fn);
+  }
+  emit() {
+    for (const fn of this.uiListeners) fn();
+  }
+  getActiveId() {
+    return this.activeId;
+  }
+  setActiveId(id) {
+    this.activeId = id;
+    this.emit();
+  }
+  isBusy(glossId) {
+    return this.controllers.has(glossId);
+  }
+  isBriefLoading(articlePath) {
+    return this.briefLoading.has(articlePath);
+  }
+  stop(glossId) {
+    const ctrl = this.controllers.get(glossId);
+    if (ctrl) {
+      ctrl.abort();
+      this.controllers.delete(glossId);
+      this.emit();
+    }
+  }
+  async createAndRunGloss(input) {
+    const paras = await this.readNoteParagraphs(input.articlePath);
+    const fromPara = input.fromPara ?? findParaForLocation(paras, input.line, input.quote);
+    const now = Date.now();
+    const id = newId("g");
+    const existing = this.store.getGlosses(input.articlePath);
+    for (const g of existing) {
+      if (!g.collapsed) {
+        g.collapsed = true;
+        await this.store.upsertGloss(g, true);
+      }
+    }
+    const firstTurn = {
+      id: newId("t"),
+      role: "assistant",
+      text: "",
+      loading: true
+    };
+    const record = {
+      id,
+      articlePath: input.articlePath,
+      action: input.action,
+      ...input.quote ? { quote: input.quote } : {},
+      ...fromPara ? { fromPara } : {},
+      ...input.atPara ? { atPara: input.atPara } : {},
+      ...input.question ? { question: input.question } : {},
+      turns: [firstTurn],
+      collapsed: false,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.activeId = id;
+    await this.store.upsertGloss(record);
+    void this.executeTurn(record, firstTurn, paras, {
+      web: input.web,
+      illustrate: input.illustrate
+    });
+    return record;
+  }
+  async followUp(record, question, opts) {
+    if (this.controllers.has(record.id)) return;
+    const paras = await this.readNoteParagraphs(record.articlePath);
+    const userTurn = { id: newId("t"), role: "user", text: question };
+    const assistantTurn = {
+      id: newId("t"),
+      role: "assistant",
+      text: "",
+      loading: true
+    };
+    const updated = {
+      ...record,
+      collapsed: false,
+      turns: [...record.turns, userTurn, assistantTurn],
+      updatedAt: Date.now()
+    };
+    this.activeId = updated.id;
+    await this.store.upsertGloss(updated);
+    await this.executeTurn(updated, assistantTurn, paras, opts);
+  }
+  async retry(record) {
+    if (this.controllers.has(record.id)) return;
+    const paras = await this.readNoteParagraphs(record.articlePath);
+    const turns = [...record.turns];
+    const lastIdx = turns.length - 1;
+    const target = {
+      id: newId("t"),
+      role: "assistant",
+      text: "",
+      loading: true
+    };
+    if (lastIdx >= 0 && turns[lastIdx].role === "assistant") {
+      turns[lastIdx] = target;
+    } else {
+      turns.push(target);
+    }
+    const updated = {
+      ...record,
+      definition: record.action === "define" ? void 0 : record.definition,
+      analysis: record.action === "simplify" ? void 0 : record.analysis,
+      turns,
+      updatedAt: Date.now()
+    };
+    await this.store.upsertGloss(updated);
+    await this.executeTurn(updated, target, paras);
+  }
+  async addIllustration(record) {
+    if (!isImageGenConfigured(this.store.settings)) {
+      new import_obsidian4.Notice(
+        this.store.settings.lang === "zh" ? "\u8BF7\u5148\u5728\u8BBE\u7F6E\u4E2D\u914D\u7F6E AI \u751F\u56FE API\u3002" : "Configure an Image Generation API in settings first."
+      );
+      return;
+    }
+    await this.followUp(
+      record,
+      this.store.settings.lang === "zh" ? "\u8BF7\u4E3A\u4E0A\u9762\u8FD9\u6BB5\u5185\u5BB9\u914D\u4E00\u5F20\u56FE\u89E3\u5E76\u8BF4\u660E\u3002" : "Illustrate this with a clear diagram and explain it.",
+      { illustrate: true }
+    );
+  }
+  async executeTurn(record, turn, paras, opts) {
+    const ctrl = new AbortController();
+    this.controllers.set(record.id, ctrl);
+    this.emit();
+    const s = this.store.settings;
+    const config = this.store.getAIConfig();
+    const isFirstTurn = record.turns.length === 1;
+    try {
+      if (isFirstTurn && record.quote && record.action === "define") {
+        const context = this.buildLocalContext(paras, record.fromPara, record.quote);
+        const def = await runLearnDefinition(
+          record.quote,
+          context,
+          s.wordWiseLevel,
+          s.glossLanguage,
+          config
+        );
+        if (ctrl.signal.aborted) return;
+        record.definition = def;
+        turn.loading = false;
+        turn.model = config.model;
+        record.updatedAt = Date.now();
+        await this.store.upsertGloss(record);
+        return;
+      }
+      if (isFirstTurn && record.quote && record.action === "simplify") {
+        const context = this.buildLocalContext(paras, record.fromPara, record.quote);
+        const analysis = await runLearnAnalysis(
+          record.quote,
+          context,
+          s.wordWiseLevel,
+          s.glossLanguage,
+          config
+        );
+        if (ctrl.signal.aborted) return;
+        record.analysis = analysis;
+        turn.loading = false;
+        turn.model = config.model;
+        record.updatedAt = Date.now();
+        await this.store.upsertGloss(record);
+        return;
+      }
+      const docTitle = this.titleOf(record.articlePath);
+      const doc = prepareDocPayload(docTitle, paras, record.fromPara ?? record.atPara);
+      const history = [];
+      for (const t of record.turns) {
+        if (t.id === turn.id) break;
+        if (t.role === "assistant" && t.text) history.push({ role: "assistant", content: t.text });
+        else if (t.role === "user" && t.text) history.push({ role: "user", content: t.text });
+      }
+      let webContext;
+      if ((record.action === "check" || opts?.web) && isWebSearchConfigured(s)) {
+        const query = [record.quote?.slice(0, 140), record.question].filter(Boolean).join(" ").trim();
+        if (query) {
+          turn.searching = query.slice(0, 60);
+          this.emit();
+          try {
+            const found = await runWebSearch(query, s);
+            if (found.sources.length > 0) {
+              turn.webSources = found.sources;
+              webContext = webBlock(found.sources, found.excerpts);
+            }
+          } catch {
+          } finally {
+            turn.searching = void 0;
+            this.emit();
+          }
+        }
+      }
+      const wantImage = record.action === "illustrate" || Boolean(opts?.illustrate);
+      const illustrateTool = wantImage && isImageGenConfigured(s) ? "force" : isImageGenConfigured(s) ? "auto" : "off";
+      const messages = buildGlossMessages(
+        doc,
+        {
+          action: record.action,
+          quote: record.quote,
+          from: record.fromPara,
+          to: record.toPara,
+          at: record.atPara,
+          question: record.question
+        },
+        history,
+        s.glossLength,
+        s.glossLanguage,
+        {
+          webContext,
+          enableWebTool: isWebSearchConfigured(s) && !webContext,
+          illustrateTool
+        }
+      );
+      let lastFlush = 0;
+      const result = await streamGlossChat(messages, config, {
+        maxTokens: s.glossLength === "long" ? 1500 : 1e3,
+        temperature: 0.4,
+        signal: ctrl.signal,
+        settings: s,
+        enableWebTool: isWebSearchConfigured(s) && !webContext,
+        enableImageTool: illustrateTool !== "off",
+        onDelta: (chunk) => {
+          turn.text += chunk;
+          const now = Date.now();
+          if (now - lastFlush > 60) {
+            lastFlush = now;
+            this.emit();
+          }
+        },
+        onReset: () => {
+          turn.text = "";
+          this.emit();
+        },
+        onSearching: (q) => {
+          turn.searching = q;
+          this.emit();
+        },
+        onGeneratingImage: (p) => {
+          turn.searching = void 0;
+          turn.generatingImage = p;
+          this.emit();
+        },
+        onWebSources: (sources) => {
+          turn.webSources = sources;
+          this.emit();
+        },
+        onImage: (img) => {
+          turn.generatingImage = void 0;
+          turn.images = [...turn.images ?? [], img];
+          this.emit();
+        }
+      });
+      if (wantImage && (!turn.images || turn.images.length === 0) && isImageGenConfigured(s)) {
+        turn.generatingImage = record.quote || record.question || "illustration";
+        this.emit();
+        try {
+          const imgPrompt = `Clean educational diagram or editorial illustration explaining: ${(record.quote || record.question || result.text).slice(0, 300)}`;
+          const img = await runImageGeneration(imgPrompt, s);
+          turn.images = [img];
+        } catch {
+        } finally {
+          turn.generatingImage = void 0;
+        }
+      }
+      turn.loading = false;
+      turn.searching = void 0;
+      turn.generatingImage = void 0;
+      turn.model = result.model;
+      turn.truncated = result.truncated;
+      turn.tokens = result.tokens;
+      record.updatedAt = Date.now();
+      await this.store.upsertGloss(record);
+    } catch (err) {
+      if (ctrl.signal.aborted) {
+        turn.loading = false;
+        turn.searching = void 0;
+        turn.generatingImage = void 0;
+        await this.store.upsertGloss(record);
+      } else {
+        turn.loading = false;
+        turn.searching = void 0;
+        turn.generatingImage = void 0;
+        turn.error = err instanceof Error ? err.message : String(err);
+        await this.store.upsertGloss(record);
+      }
+    } finally {
+      this.controllers.delete(record.id);
+      this.emit();
+    }
+  }
+  async generateBrief(articlePath) {
+    if (this.briefLoading.has(articlePath)) return null;
+    this.briefLoading.add(articlePath);
+    this.emit();
+    try {
+      const paras = await this.readNoteParagraphs(articlePath);
+      if (paras.length === 0) return null;
+      const doc = prepareDocPayload(this.titleOf(articlePath), paras);
+      const brief = await runGlossBrief(doc, this.store.settings.glossLanguage, this.store.getAIConfig());
+      brief.articlePath = articlePath;
+      await this.store.setBrief(brief);
+      return brief;
+    } catch (err) {
+      new import_obsidian4.Notice(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      this.briefLoading.delete(articlePath);
+      this.emit();
+    }
+  }
+  async addOrToggleAnnotation(articlePath, quote, color, line, note) {
+    const paras = await this.readNoteParagraphs(articlePath);
+    const para = findParaForLocation(paras, line, quote);
+    const now = Date.now();
+    const existing = this.store.getAnnotations(articlePath).find((a) => a.quote.trim() === quote.trim());
+    const ann = existing ? { ...existing, color, ...note !== void 0 ? { note } : {}, updatedAt: now } : {
+      id: newId("n"),
+      articlePath,
+      quote: quote.trim(),
+      para,
+      line,
+      color,
+      ...note ? { note } : {},
+      createdAt: now,
+      updatedAt: now
+    };
+    this.activeId = ann.id;
+    await this.store.upsertAnnotation(ann);
+    return ann;
+  }
+  async saveWordFromGloss(def, articlePath, quote) {
+    const title = this.titleOf(articlePath);
+    await this.store.upsertWord(
+      def.word,
+      def,
+      {
+        articleId: articlePath,
+        title,
+        blockId: "",
+        sentence: quote ?? "",
+        quote: def.word,
+        offset: 0
+      },
+      true
+    );
+    new import_obsidian4.Notice(
+      this.store.settings.lang === "zh" ? `\u5DF2\u5C06 \u201C${def.word}\u201D \u52A0\u5165\u751F\u8BCD\u672C` : `Saved \u201C${def.word}\u201D to vocabulary`
+    );
+  }
+  async readNoteParagraphs(articlePath) {
+    const file = this.app.vault.getAbstractFileByPath(articlePath);
+    if (!(file instanceof import_obsidian4.TFile)) return [];
+    const content = await this.app.vault.cachedRead(file);
+    return parseNoteParagraphs(content);
+  }
+  async jumpToParagraph(articlePath, paraNum) {
+    const paras = await this.readNoteParagraphs(articlePath);
+    const target = paras.find((p) => p.n === paraNum) ?? paras[0];
+    if (!target) return;
+    const leaves = this.app.workspace.getLeavesOfType("markdown");
+    let mdView = null;
+    for (const leaf of leaves) {
+      if (leaf.view instanceof import_obsidian4.MarkdownView && leaf.view.file?.path === articlePath) {
+        mdView = leaf.view;
+        this.app.workspace.setActiveLeaf(leaf, { focus: false });
+        break;
+      }
+    }
+    if (!mdView) {
+      const file = this.app.vault.getAbstractFileByPath(articlePath);
+      if (file instanceof import_obsidian4.TFile) {
+        const leaf = this.app.workspace.getLeaf(false);
+        await leaf.openFile(file);
+        if (leaf.view instanceof import_obsidian4.MarkdownView) mdView = leaf.view;
+      }
+    }
+    if (!mdView) return;
+    const zeroLine = Math.max(0, target.line - 1);
+    if (mdView.getMode() === "source") {
+      mdView.editor.setCursor({ line: zeroLine, ch: 0 });
+      mdView.editor.scrollIntoView({ from: { line: zeroLine, ch: 0 }, to: { line: zeroLine, ch: 0 } }, true);
+    } else {
+      mdView.previewMode?.applyScroll(zeroLine);
+    }
+  }
+  buildLocalContext(paras, para, quote) {
+    if (paras.length === 0) return quote ?? "";
+    const idx = para ? Math.max(0, paras.findIndex((p) => p.n >= para)) : 0;
+    const slice = paras.slice(Math.max(0, idx - 2), idx + 4);
+    return slice.map((p) => p.text).join("\n\n");
+  }
+  titleOf(path) {
+    return (path.split("/").pop() ?? path).replace(/\.md$/i, "");
+  }
+};
+
+// src/glossView.ts
+var import_obsidian6 = require("obsidian");
+
+// src/glossCard.ts
+var import_obsidian5 = require("obsidian");
+function renderGlossMarkdown(container, text, opts) {
+  container.empty();
+  const blocks = text.split(/\n{2,}/);
+  for (const block of blocks) {
+    const trimmed = block.trim();
+    if (!trimmed) continue;
+    const lines = trimmed.split("\n");
+    const isUl = lines.every((l) => /^\s*[-*]\s+/.test(l));
+    const isOl = lines.every((l) => /^\s*\d+\.\s+/.test(l));
+    if (isUl || isOl) {
+      const listEl = container.createEl(isUl ? "ul" : "ol");
+      for (const l of lines) {
+        const li = listEl.createEl("li");
+        const content = l.replace(/^\s*(?:[-*]|\d+\.)\s+/, "");
+        renderInline(li, content, opts);
+      }
+    } else {
+      const p = container.createEl("p");
+      lines.forEach((l, idx) => {
+        if (idx > 0) p.appendChild(document.createElement("br"));
+        renderInline(p, l, opts);
+      });
+    }
+  }
+  if (opts.streaming) {
+    container.createSpan({ cls: "caret" });
+  }
+}
+function renderInline(parent, text, opts) {
+  const pattern = /(==.+?==|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[¶\d+\]|\[\d+\])/g;
+  let last = 0;
+  let m;
+  while ((m = pattern.exec(text)) !== null) {
+    if (m.index > last) {
+      parent.appendText(text.slice(last, m.index));
+    }
+    const tok = m[0];
+    if (tok.startsWith("==") && tok.endsWith("==") && tok.length > 4) {
+      const mark = parent.createEl("mark", { cls: "key" });
+      renderInline(mark, tok.slice(2, -2), opts);
+    } else if (tok.startsWith("**") && tok.endsWith("**")) {
+      parent.createEl("strong", { text: tok.slice(2, -2) });
+    } else if (tok.startsWith("*") && tok.endsWith("*")) {
+      parent.createEl("em", { text: tok.slice(1, -1) });
+    } else if (tok.startsWith("`") && tok.endsWith("`")) {
+      parent.createEl("code", { text: tok.slice(1, -1) });
+    } else if (tok.startsWith("[\xB6")) {
+      const n = parseInt(tok.slice(2, -1), 10);
+      const btn = parent.createEl("button", {
+        cls: "cite",
+        text: `\xB6${n}`,
+        attr: { type: "button", title: `Jump to paragraph ${n}` }
+      });
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        opts.onJumpPara(n);
+      });
+    } else if (/^\[\d+\]$/.test(tok)) {
+      const n = parseInt(tok.slice(1, -1), 10);
+      const src = opts.webSources?.find((s) => s.n === n);
+      if (src) {
+        parent.createEl("a", {
+          cls: "cite cite-web",
+          text: String(n),
+          attr: { href: src.url, target: "_blank", rel: "noopener noreferrer", title: src.title }
+        });
+      } else {
+        parent.appendText(tok);
+      }
+    }
+    last = m.index + tok.length;
+  }
+  if (last < text.length) {
+    parent.appendText(text.slice(last));
+  }
+}
+function extractGist(text) {
+  const marked = text.match(/==(.+?)==/);
+  if (marked?.[1]) {
+    return marked[1].replace(/\[¶\d+\]/g, "").trim();
+  }
+  const clean = text.replace(/\[¶\d+\]/g, "").replace(/\*\*|\*/g, "").trim();
+  const firstSentence = clean.split(/(?<=[。！？.!?])\s*/)[0] ?? clean;
+  return firstSentence.slice(0, 110) + (firstSentence.length > 110 ? "\u2026" : "");
+}
+function renderGlossCard(parent, record, store, cb) {
+  const zh = store.settings.lang === "zh";
+  const card = parent.createDiv({
+    cls: `gloss${record.collapsed ? " is-collapsed" : ""}${cb.isActive ? " is-active" : ""}`,
+    attr: { "data-gloss-id": record.id, "data-action": record.action }
+  });
+  const actionInfo = GLOSS_ACTIONS[record.action];
+  const actionLabel = zh ? actionInfo.labelZh : actionInfo.label;
+  const firstAssistant = record.turns.find((t) => t.role === "assistant");
+  const followUpCount = Math.max(0, record.turns.filter((t) => t.role === "user").length);
+  const para = record.fromPara ?? record.atPara;
+  if (record.collapsed) {
+    const top = card.createDiv({ cls: "sv-g-collapsed-top" });
+    top.createSpan({ cls: "sv-g-action-tag", text: actionLabel });
+    if (para) {
+      const cite = top.createEl("button", {
+        cls: "cite",
+        text: `\xB6${para}`,
+        attr: { type: "button" }
+      });
+      cite.addEventListener("click", (e) => {
+        e.stopPropagation();
+        cb.onJumpPara(para);
+      });
+    }
+    if (followUpCount > 0) {
+      top.createSpan({ cls: "sv-g-follow-badge", text: `+${followUpCount}` });
+    }
+    if (firstAssistant?.images?.length) {
+      const ic = top.createSpan({ cls: "sv-g-img-badge" });
+      (0, import_obsidian5.setIcon)(ic, "image");
+    }
+    const previewTitle = record.question?.trim() || (record.quote ? `\xAB${record.quote.trim().slice(0, 72)}${record.quote.length > 72 ? "\u2026" : ""}\xBB` : actionLabel);
+    card.createDiv({ cls: "sv-g-collapsed-title", text: previewTitle });
+    if (record.definition) {
+      const d = record.definition;
+      card.createDiv({
+        cls: "sv-g-collapsed-gist",
+        text: `${d.word}${d.partOfSpeech ? ` (${d.partOfSpeech})` : ""} \u2014 ${d.native || d.english}`
+      });
+    } else if (record.analysis) {
+      card.createDiv({
+        cls: "sv-g-collapsed-gist",
+        text: record.analysis.translation || record.analysis.simplified
+      });
+    } else if (firstAssistant?.loading && !firstAssistant.text) {
+      card.createDiv({ cls: "sv-g-collapsed-gist", text: zh ? "\u6B63\u5728\u751F\u6210\u2026" : "Writing\u2026" });
+    } else if (firstAssistant?.text) {
+      card.createDiv({ cls: "sv-g-collapsed-gist", text: extractGist(firstAssistant.text) });
+    }
+    card.addEventListener("click", () => cb.onActivate());
+    return card;
+  }
+  const header = card.createDiv({ cls: "sv-g-header" });
+  const headerLeft = header.createDiv({ cls: "sv-g-header-left" });
+  headerLeft.createSpan({ cls: "sv-g-action-tag", text: actionLabel });
+  if (para) {
+    const paraLabel = record.toPara && record.toPara !== para ? `\xB6${para}\u2013${record.toPara}` : `\xB6${para}`;
+    const cite = headerLeft.createEl("button", {
+      cls: "cite",
+      text: paraLabel,
+      attr: { type: "button", title: zh ? "\u8DF3\u56DE\u539F\u6587\u6BB5\u843D" : "Jump to paragraph" }
+    });
+    cite.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cb.onJumpPara(para);
+    });
+  }
+  if (followUpCount > 0) {
+    headerLeft.createSpan({ cls: "sv-g-follow-badge", text: `+${followUpCount}` });
+  }
+  const collapseBtn = header.createEl("button", {
+    cls: "sv-g-icon-btn",
+    attr: { type: "button", title: zh ? "\u6536\u8D77 (Esc)" : "Collapse (Esc)" }
+  });
+  (0, import_obsidian5.setIcon)(collapseBtn, "minimize-2");
+  collapseBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    cb.onCollapse();
+  });
+  if (record.quote) {
+    card.createDiv({ cls: "sv-g-quote", text: record.quote.trim() });
+  }
+  if (record.question) {
+    card.createDiv({ cls: "sv-g-question", text: record.question.trim() });
+  }
+  const body = card.createDiv({ cls: "gloss-body" });
+  if (record.definition) {
+    renderInlineWordCard(body, record.definition, record.quote, store, cb);
+  } else if (record.analysis) {
+    renderInlineAnalysisCard(body, record.analysis, record.quote, store, cb);
+  }
+  record.turns.forEach((turn, idx) => {
+    if (turn.role === "user") {
+      const u = body.createDiv({ cls: "sv-g-followup-q" });
+      const ic = u.createSpan({ cls: "sv-g-followup-ic" });
+      (0, import_obsidian5.setIcon)(ic, "corner-down-right");
+      u.createSpan({ text: turn.text });
+      return;
+    }
+    if (idx === 0 && (record.definition || record.analysis) && !turn.text && !turn.loading && !turn.error) {
+      return;
+    }
+    renderTurnBody(body, turn, zh, cb.onJumpPara);
+  });
+  if (record.quote) {
+    const related = card.createDiv({ cls: "related-reading-actions" });
+    const switchers = ["explain", "define", "simplify", "illustrate"];
+    for (const act of switchers) {
+      if (act === record.action) continue;
+      const info = GLOSS_ACTIONS[act];
+      const pill = related.createEl("button", {
+        cls: "sv-g-related-pill",
+        text: zh ? info.labelZh : info.label,
+        attr: { type: "button", title: zh ? info.hintZh : info.hint }
+      });
+      pill.addEventListener("click", (e) => {
+        e.stopPropagation();
+        cb.onRelatedAction(act);
+      });
+    }
+  }
+  const lastAssistant = [...record.turns].reverse().find((t) => t.role === "assistant");
+  const footer = card.createDiv({ cls: "sv-g-footer" });
+  const receipt = footer.createDiv({ cls: "sv-g-receipt" });
+  if (lastAssistant?.model) {
+    const tok = lastAssistant.tokens;
+    const tokText = tok ? ` \xB7 ${tok.prompt + tok.completion} tok${tok.cached ? ` (${tok.cached} cached)` : ""}` : "";
+    receipt.setText(`${lastAssistant.model}${tokText}`);
+  }
+  const actions = footer.createDiv({ cls: "sv-g-actions" });
+  if (cb.isBusy) {
+    const stopBtn = actions.createEl("button", {
+      cls: "sv-g-icon-btn is-danger",
+      attr: { type: "button", title: zh ? "\u505C\u6B62\u751F\u6210" : "Stop" }
+    });
+    (0, import_obsidian5.setIcon)(stopBtn, "square");
+    stopBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cb.onStop();
+    });
+  } else {
+    if (record.quote) {
+      const imgBtn = actions.createEl("button", {
+        cls: "sv-g-icon-btn",
+        attr: { type: "button", title: zh ? "\u751F\u6210\u914D\u56FE\u89E3\u91CA" : "Illustrate" }
+      });
+      (0, import_obsidian5.setIcon)(imgBtn, "image");
+      imgBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        cb.onIllustrate();
+      });
+    }
+    const retryBtn = actions.createEl("button", {
+      cls: "sv-g-icon-btn",
+      attr: { type: "button", title: zh ? "\u91CD\u65B0\u751F\u6210" : "Retry" }
+    });
+    (0, import_obsidian5.setIcon)(retryBtn, "rotate-ccw");
+    retryBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cb.onRetry();
+    });
+    const copyBtn = actions.createEl("button", {
+      cls: "sv-g-icon-btn",
+      attr: { type: "button", title: zh ? "\u590D\u5236\u56DE\u7B54" : "Copy answer" }
+    });
+    (0, import_obsidian5.setIcon)(copyBtn, "copy");
+    copyBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const txt = record.definition ? `${record.definition.word}: ${record.definition.native || record.definition.english}` : record.analysis ? `${record.analysis.simplified}
+${record.analysis.translation}` : record.turns.filter((t) => t.role === "assistant" && t.text).map((t) => t.text).join("\n\n");
+      if (txt) {
+        await navigator.clipboard.writeText(txt);
+        (0, import_obsidian5.setIcon)(copyBtn, "check");
+        new import_obsidian5.Notice(zh ? "\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F" : "Copied to clipboard");
+        setTimeout(() => (0, import_obsidian5.setIcon)(copyBtn, "copy"), 1500);
+      }
+    });
+  }
+  const delBtn = actions.createEl("button", {
+    cls: "sv-g-icon-btn",
+    attr: { type: "button", title: zh ? "\u5220\u9664\u5361\u7247" : "Delete" }
+  });
+  (0, import_obsidian5.setIcon)(delBtn, "trash-2");
+  delBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    cb.onDelete();
+  });
+  const form = card.createEl("form", { cls: "sv-g-followup-form" });
+  const input = form.createEl("input", {
+    cls: "sv-g-followup-input",
+    attr: {
+      type: "text",
+      placeholder: zh ? "\u7EE7\u7EED\u8FFD\u95EE\u2026" : "Ask a follow-up\u2026"
+    }
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      input.blur();
+    }
+  });
+  const submitBtn = form.createEl("button", {
+    cls: "sv-g-followup-submit",
+    attr: { type: "submit", title: zh ? "\u53D1\u9001" : "Send" }
+  });
+  (0, import_obsidian5.setIcon)(submitBtn, "arrow-up");
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = input.value.trim();
+    if (!q || cb.isBusy) return;
+    input.value = "";
+    cb.onFollowUp(q);
+  });
+  card.addEventListener("click", (e) => {
+    if (!cb.isActive && !e.target?.closest("button, a, input")) {
+      cb.onActivate();
+    }
+  });
+  return card;
+}
+function renderTurnBody(parent, turn, zh, onJumpPara) {
+  const wrap = parent.createDiv({ cls: "sv-g-turn" });
+  if (turn.searching) {
+    wrap.createDiv({
+      cls: "sv-g-status-line",
+      text: zh ? `\u6B63\u5728\u8054\u7F51\u68C0\u7D22\u300C${turn.searching}\u300D\u2026` : `Searching web for \u201C${turn.searching}\u201D\u2026`
+    });
+  }
+  if (turn.generatingImage) {
+    wrap.createDiv({
+      cls: "sv-g-status-line",
+      text: zh ? "\u6B63\u5728\u751F\u6210\u914D\u56FE\u2026" : "Generating illustration\u2026"
+    });
+  }
+  if (turn.images?.length) {
+    for (const img of turn.images) {
+      const fig = wrap.createDiv({ cls: "sv-g-image-wrap" });
+      fig.createEl("img", {
+        cls: "sv-g-image",
+        attr: { src: img.dataUrl, alt: img.prompt }
+      });
+    }
+  }
+  if (turn.error) {
+    wrap.createDiv({ cls: "sv-g-error", text: turn.error });
+  } else if (turn.loading && !turn.text) {
+    const skel = wrap.createDiv({ cls: "sv-g-shimmer-wrap" });
+    skel.createDiv({ cls: "shimmer sv-g-shimmer-1" });
+    skel.createDiv({ cls: "shimmer sv-g-shimmer-2" });
+    skel.createDiv({ cls: "shimmer sv-g-shimmer-3" });
+  } else if (turn.text) {
+    const ans = wrap.createDiv({ cls: "sv-g-answer" });
+    renderGlossMarkdown(ans, turn.text, {
+      streaming: turn.loading,
+      webSources: turn.webSources,
+      onJumpPara
+    });
+  }
+  if (turn.truncated) {
+    wrap.createDiv({
+      cls: "sv-g-truncated",
+      text: zh ? "\uFF08\u56DE\u7B54\u56E0\u957F\u5EA6\u9650\u5236\u88AB\u622A\u65AD\uFF09" : "(Response truncated due to length limit)"
+    });
+  }
+  if (turn.webSources?.length) {
+    const ol = wrap.createEl("ol", { cls: "sources sv-g-sources" });
+    for (const s of turn.webSources) {
+      const li = ol.createEl("li");
+      li.createEl("a", {
+        text: `[${s.n}] ${s.title} (${s.site})`,
+        attr: { href: s.url, target: "_blank", rel: "noopener noreferrer" }
+      });
+    }
+  }
+}
+function renderInlineWordCard(parent, def, quote, store, cb) {
+  const zh = store.settings.lang === "zh";
+  const box = parent.createDiv({ cls: "study-inline dictionary-content" });
+  const head = box.createDiv({ cls: "sv-si-head" });
+  const titleWrap = head.createDiv({ cls: "sv-si-word-wrap" });
+  titleWrap.createSpan({ cls: "sv-si-word", text: def.word });
+  if (def.partOfSpeech) titleWrap.createSpan({ cls: "sv-si-pos", text: def.partOfSpeech });
+  if (def.pronunciation) titleWrap.createSpan({ cls: "sv-si-ipa", text: def.pronunciation });
+  const btns = head.createDiv({ cls: "sv-si-btns" });
+  const speakBtn = btns.createEl("button", {
+    cls: "sv-g-icon-btn",
+    attr: { type: "button", title: zh ? "\u6717\u8BFB" : "Pronounce" }
+  });
+  (0, import_obsidian5.setIcon)(speakBtn, "volume-2");
+  speakBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    Speech.say(def.word, store.settings.accent);
+  });
+  const saved = Boolean(store.findByWord(def.word));
+  const saveBtn = btns.createEl("button", {
+    cls: `sv-si-save-btn${saved ? " is-saved" : ""}`,
+    text: saved ? zh ? "\u5DF2\u6536\u85CF" : "Saved" : zh ? "\u52A0\u5165\u751F\u8BCD\u672C" : "Save word",
+    attr: { type: "button" }
+  });
+  saveBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    cb.onSaveWord(def, quote);
+    saveBtn.addClass("is-saved");
+    saveBtn.setText(zh ? "\u5DF2\u6536\u85CF" : "Saved");
+  });
+  if (def.native) box.createDiv({ cls: "sv-si-native", text: def.native });
+  if (def.english) box.createDiv({ cls: "sv-si-english", text: def.english });
+}
+function renderInlineAnalysisCard(parent, analysis, quote, store, cb) {
+  const zh = store.settings.lang === "zh";
+  const box = parent.createDiv({ cls: "study-inline" });
+  const tabsBar = box.createDiv({ cls: "study-tabs" });
+  const content = box.createDiv({ cls: "study-content" });
+  const tabs = [
+    { key: "simple", label: zh ? "\u7B80\u5316" : "Simplified" },
+    { key: "words", label: zh ? `\u8BCD\u6C47 (${analysis.vocabulary.length})` : `Words (${analysis.vocabulary.length})` },
+    { key: "structure", label: zh ? "\u7ED3\u6784" : "Structure" },
+    { key: "translation", label: zh ? "\u8BD1\u6587" : "Translation" }
+  ];
+  let activeTab = "simple";
+  const drawTab = () => {
+    tabsBar.querySelectorAll(".study-tab").forEach((el) => {
+      el.toggleClass("is-active", el.dataset.tab === activeTab);
+    });
+    content.empty();
+    if (activeTab === "simple") {
+      content.createDiv({ cls: "sv-sa-block", text: analysis.simplified || "\u2014" });
+      if (analysis.chunks.length > 0) {
+        const chunksWrap = content.createDiv({ cls: "sv-sa-chunks" });
+        for (const c of analysis.chunks) {
+          chunksWrap.createSpan({ cls: "sv-sa-chunk", text: c });
+        }
+      }
+    } else if (activeTab === "words") {
+      if (analysis.vocabulary.length === 0) {
+        content.createDiv({ cls: "sv-sa-muted", text: zh ? "\u65E0\u91CD\u70B9\u8BCD\u6C47" : "No key vocabulary extracted." });
+      } else {
+        for (const v of analysis.vocabulary) {
+          const row = content.createDiv({ cls: "sv-sa-vocab-row" });
+          const left = row.createDiv({ cls: "sv-sa-vocab-left" });
+          left.createSpan({ cls: "sv-si-word", text: v.word });
+          if (v.partOfSpeech) left.createSpan({ cls: "sv-si-pos", text: v.partOfSpeech });
+          if (v.pronunciation) left.createSpan({ cls: "sv-si-ipa", text: v.pronunciation });
+          left.createDiv({ cls: "sv-sa-vocab-mean", text: v.native || v.english });
+          const already = Boolean(store.findByWord(v.word));
+          const btn = row.createEl("button", {
+            cls: `sv-si-save-btn${already ? " is-saved" : ""}`,
+            text: already ? zh ? "\u5DF2\u5B58" : "Saved" : zh ? "\u6536\u85CF" : "Save",
+            attr: { type: "button" }
+          });
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            cb.onSaveWord(v, quote);
+            btn.addClass("is-saved");
+            btn.setText(zh ? "\u5DF2\u5B58" : "Saved");
+          });
+        }
+      }
+    } else if (activeTab === "structure") {
+      if (analysis.backbone) {
+        const bb = content.createDiv({ cls: "sv-sa-section" });
+        bb.createDiv({ cls: "sv-sa-label", text: zh ? "\u53E5\u5B50\u4E3B\u5E72" : "Core Backbone" });
+        bb.createDiv({ cls: "sv-sa-block", text: analysis.backbone });
+      }
+      if (analysis.grammar.length > 0) {
+        const gr = content.createDiv({ cls: "sv-sa-section" });
+        gr.createDiv({ cls: "sv-sa-label", text: zh ? "\u8BED\u6CD5\u89E3\u6790" : "Grammar" });
+        for (const g of analysis.grammar) {
+          const item = gr.createDiv({ cls: "sv-sa-grammar-item" });
+          item.createDiv({ cls: "sv-sa-grammar-part", text: g.part });
+          item.createDiv({ cls: "sv-sa-grammar-exp", text: g.explanation });
+        }
+      }
+    } else {
+      content.createDiv({ cls: "sv-sa-block", text: analysis.translation || "\u2014" });
+    }
+  };
+  for (const t of tabs) {
+    const btn = tabsBar.createEl("button", {
+      cls: `study-tab${t.key === activeTab ? " is-active" : ""}`,
+      text: t.label,
+      attr: { type: "button", "data-tab": t.key }
+    });
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      activeTab = t.key;
+      drawTab();
+    });
+  }
+  drawTab();
+}
+function renderNoteCard(parent, ann, store, cb) {
+  const zh = store.settings.lang === "zh";
+  const card = parent.createDiv({
+    cls: `gloss sv-note-card${cb.isActive ? " is-active" : ""}`,
+    attr: { "data-note-id": ann.id }
+  });
+  const head = card.createDiv({ cls: "sv-g-header" });
+  const left = head.createDiv({ cls: "sv-g-header-left" });
+  left.createSpan({ cls: `sv-note-dot sv-marker-${ann.color}` });
+  left.createSpan({ cls: "sv-g-action-tag", text: zh ? "\u6279\u6CE8" : "Note" });
+  if (ann.para) {
+    const cite = left.createEl("button", {
+      cls: "cite",
+      text: `\xB6${ann.para}`,
+      attr: { type: "button" }
+    });
+    cite.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cb.onJumpPara(ann.para);
+    });
+  }
+  const right = head.createDiv({ cls: "sv-g-actions" });
+  for (const c of MARKER_COLORS) {
+    const dot = right.createEl("button", {
+      cls: `lens-dot sv-marker-${c}${ann.color === c ? " is-on" : ""}`,
+      attr: { type: "button", title: c }
+    });
+    dot.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cb.onChangeColor(c);
+    });
+  }
+  const del = right.createEl("button", {
+    cls: "sv-g-icon-btn",
+    attr: { type: "button", title: zh ? "\u5220\u9664" : "Delete" }
+  });
+  (0, import_obsidian5.setIcon)(del, "trash-2");
+  del.addEventListener("click", (e) => {
+    e.stopPropagation();
+    cb.onDelete();
+  });
+  card.createDiv({ cls: `sv-g-quote sv-note-quote-${ann.color}`, text: ann.quote });
+  const ta = card.createEl("textarea", {
+    cls: "sv-note-textarea",
+    attr: {
+      rows: "2",
+      placeholder: zh ? "\u5199\u4E0B\u6279\u6CE8\u2026" : "Write a note\u2026"
+    }
+  });
+  ta.value = ann.note ?? "";
+  ta.addEventListener("blur", () => {
+    const next = ta.value.trim();
+    if (next !== (ann.note ?? "").trim()) {
+      cb.onUpdateNote(next);
+    }
+  });
+  card.addEventListener("click", () => cb.onActivate());
+  return card;
+}
+
+// src/glossView.ts
+var VIEW_TYPE_GLOSS = "scholia-gloss-view";
+var GlossMarginView = class extends import_obsidian6.ItemView {
+  constructor(leaf, store, controller) {
+    super(leaf);
+    this.store = store;
+    this.controller = controller;
+    this.currentPath = "";
+    this.filter = "all";
+    this.briefExpanded = true;
+    this.webOn = false;
+    this.illustrateOn = false;
+    this.renderScheduled = false;
+  }
+  getViewType() {
+    return VIEW_TYPE_GLOSS;
+  }
+  getDisplayText() {
+    return this.store.settings.lang === "zh" ? "Scholia \u8FB9\u6CE8" : "Scholia Margin";
+  }
+  getIcon() {
+    return "message-square";
+  }
+  async onOpen() {
+    this.syncActiveFile();
+    this.unsubStore = this.store.subscribe(() => this.scheduleRender());
+    this.unsubCtrl = this.controller.onUpdate(() => this.scheduleRender());
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", () => {
+        this.syncActiveFile();
+      })
+    );
+    this.registerEvent(
+      this.app.workspace.on("file-open", () => {
+        this.syncActiveFile();
+      })
+    );
+    this.registerDomEvent(this.containerEl, "keydown", (e) => {
+      const target = e.target;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      if (e.key === "[" || e.key === "]") {
+        e.preventDefault();
+        this.stepActiveCard(e.key === "]" ? 1 : -1);
+      } else if (e.key === "Escape") {
+        void this.collapseActiveCard();
+      }
+    });
+    this.render();
+  }
+  async onClose() {
+    this.unsubStore?.();
+    this.unsubCtrl?.();
+  }
+  setTargetPath(path) {
+    if (path && path !== this.currentPath) {
+      this.currentPath = path;
+      this.render();
+    }
+  }
+  focusComposer() {
+    this.composerInput?.focus();
+  }
+  triggerBrief() {
+    if (!this.currentPath) return;
+    this.briefExpanded = true;
+    void this.controller.generateBrief(this.currentPath);
+  }
+  syncActiveFile() {
+    const md = this.app.workspace.getActiveViewOfType(import_obsidian6.MarkdownView);
+    const next = md?.file?.path ?? this.app.workspace.getActiveFile()?.path ?? "";
+    if (next && next.endsWith(".md") && next !== this.currentPath) {
+      this.currentPath = next;
+      this.render();
+    }
+  }
+  scheduleRender() {
+    if (this.renderScheduled) return;
+    this.renderScheduled = true;
+    requestAnimationFrame(() => {
+      this.renderScheduled = false;
+      this.render();
+    });
+  }
+  stepActiveCard(dir) {
+    if (!this.currentPath) return;
+    const glosses = this.store.getGlosses(this.currentPath);
+    if (glosses.length === 0) return;
+    const curId = this.controller.getActiveId();
+    const idx = glosses.findIndex((g) => g.id === curId);
+    const nextIdx = idx < 0 ? 0 : (idx + dir + glosses.length) % glosses.length;
+    const next = glosses[nextIdx];
+    if (!next) return;
+    for (const g of glosses) {
+      if (g.id !== next.id && !g.collapsed) {
+        g.collapsed = true;
+        void this.store.upsertGloss(g, true);
+      }
+    }
+    if (next.collapsed) {
+      next.collapsed = false;
+      void this.store.upsertGloss(next, true);
+    }
+    this.controller.setActiveId(next.id);
+    if (next.fromPara) void this.controller.jumpToParagraph(this.currentPath, next.fromPara);
+  }
+  async collapseActiveCard() {
+    if (!this.currentPath) return;
+    const curId = this.controller.getActiveId();
+    if (!curId) return;
+    const g = this.store.getGlosses(this.currentPath).find((x) => x.id === curId);
+    if (g && !g.collapsed) {
+      g.collapsed = true;
+      await this.store.upsertGloss(g);
+    }
+    this.controller.setActiveId(null);
+  }
+  render() {
+    const root = this.contentEl;
+    const prevComposerVal = this.composerInput?.value ?? "";
+    const composerFocused = document.activeElement === this.composerInput;
+    const activeEl = document.activeElement;
+    const focusedFollowupId = activeEl?.classList.contains("sv-g-followup-input") ? activeEl.closest("[data-gloss-id]")?.dataset.glossId : void 0;
+    const focusedFollowupVal = focusedFollowupId ? activeEl.value : "";
+    root.empty();
+    root.addClass("sv-gloss-root");
+    const zh = this.store.settings.lang === "zh";
+    const header = root.createDiv({ cls: "sv-gm-header" });
+    const titleWrap = header.createDiv({ cls: "sv-gm-title-wrap" });
+    const title = this.currentPath ? (this.currentPath.split("/").pop() ?? this.currentPath).replace(/\.md$/i, "") : zh ? "\u672A\u6253\u5F00\u7B14\u8BB0" : "No active note";
+    titleWrap.createDiv({ cls: "sv-gm-title", text: title });
+    const headerActions = header.createDiv({ cls: "sv-gm-header-actions" });
+    if (this.currentPath) {
+      const briefBtn = headerActions.createEl("button", {
+        cls: "sv-gm-pill-btn",
+        text: this.controller.isBriefLoading(this.currentPath) ? zh ? "\u5BFC\u8BFB\u4E2D\u2026" : "Briefing\u2026" : zh ? "\u5BFC\u8BFB" : "Brief",
+        attr: { type: "button", title: zh ? "\u751F\u6210\u5168\u6587\u5BFC\u8BFB (B)" : "Generate Brief (B)" }
+      });
+      briefBtn.disabled = this.controller.isBriefLoading(this.currentPath);
+      briefBtn.addEventListener("click", () => this.triggerBrief());
+      const exportBtn = headerActions.createEl("button", {
+        cls: "sv-g-icon-btn",
+        attr: { type: "button", title: zh ? "\u590D\u5236\u5168\u90E8\u8FB9\u6CE8\u4E3A Markdown" : "Copy all notes as Markdown" }
+      });
+      (0, import_obsidian6.setIcon)(exportBtn, "download");
+      exportBtn.addEventListener("click", async () => {
+        const glosses2 = this.store.getGlosses(this.currentPath);
+        const anns = this.store.getAnnotations(this.currentPath);
+        const brief2 = this.store.getBrief(this.currentPath);
+        const md = exportGlossNotesMarkdown(title, this.currentPath, glosses2, anns, brief2);
+        await navigator.clipboard.writeText(md);
+        new import_obsidian6.Notice(zh ? "\u5DF2\u590D\u5236\u8FB9\u6CE8 Markdown \u5230\u526A\u8D34\u677F" : "Copied margin notes Markdown");
+      });
+    }
+    const subbar = root.createDiv({ cls: "sv-gm-subbar" });
+    const filters = subbar.createDiv({ cls: "sv-gm-filters" });
+    const filterItems = [
+      { key: "all", label: zh ? "\u5168\u90E8" : "All" },
+      { key: "glosses", label: zh ? "AI \u5361\u7247" : "Glosses" },
+      { key: "notes", label: zh ? "\u9AD8\u4EAE\u6279\u6CE8" : "Notes" }
+    ];
+    for (const f of filterItems) {
+      const btn = filters.createEl("button", {
+        cls: `sv-gm-filter-btn${this.filter === f.key ? " is-active" : ""}`,
+        text: f.label,
+        attr: { type: "button" }
+      });
+      btn.addEventListener("click", () => {
+        this.filter = f.key;
+        this.render();
+      });
+    }
+    const lenSel = subbar.createEl("select", { cls: "sv-gm-len-select" });
+    const lenOpts = [
+      { v: "short", l: zh ? "\u7B80\u77ED" : "Short" },
+      { v: "normal", l: zh ? "\u9002\u4E2D" : "Normal" },
+      { v: "long", l: zh ? "\u8BE6\u5C3D" : "Long" }
+    ];
+    for (const o of lenOpts) {
+      lenSel.createEl("option", { value: o.v, text: o.l });
+    }
+    lenSel.value = this.store.settings.glossLength;
+    lenSel.addEventListener("change", () => {
+      this.store.settings.glossLength = lenSel.value;
+      void this.store.save();
+    });
+    const stage = root.createDiv({ cls: "sv-gm-stage" });
+    if (!this.currentPath) {
+      stage.createDiv({
+        cls: "sv-gm-empty",
+        text: zh ? "\u6253\u5F00\u4EFB\u610F Markdown \u7B14\u8BB0\uFF0C\u9009\u4E2D\u6587\u672C\u5373\u53EF\u4F7F\u7528 Gloss AI \u89E3\u91CA\u3001\u8BED\u5883\u8BCD\u5178\u3001\u957F\u96BE\u53E5\u7CBE\u6790\u4E0E\u6279\u6CE8\u3002" : "Open any Markdown note and select text to explain, define, analyze, highlight, or ask."
+      });
+      return;
+    }
+    const brief = this.store.getBrief(this.currentPath);
+    if (brief || this.controller.isBriefLoading(this.currentPath)) {
+      this.renderBriefSection(stage, brief, zh);
+    }
+    const glosses = this.filter === "notes" ? [] : this.store.getGlosses(this.currentPath);
+    const notes = this.filter === "glosses" ? [] : this.store.getAnnotations(this.currentPath);
+    const items = [
+      ...glosses.map((g) => ({
+        kind: "gloss",
+        para: g.fromPara ?? g.atPara ?? 999999,
+        ts: g.createdAt,
+        data: g
+      })),
+      ...notes.map((n) => ({
+        kind: "note",
+        para: n.para ?? 999999,
+        ts: n.createdAt,
+        data: n
+      }))
+    ].sort((a, b) => a.para !== b.para ? a.para - b.para : b.ts - a.ts);
+    if (items.length === 0 && !brief) {
+      stage.createDiv({
+        cls: "sv-gm-empty",
+        text: zh ? "\u9009\u4E2D\u7B14\u8BB0\u4E2D\u7684\u4EFB\u610F\u8BCD\u53E5\uFF0C\u4F1A\u5F39\u51FA\u6D6E\u52A8\u5DE5\u5177\u680F\uFF1B\u4E5F\u53EF\u4EE5\u5728\u4E0B\u65B9\u76F4\u63A5\u5BF9\u6574\u7BC7\u7B14\u8BB0\u63D0\u95EE\uFF0C\u6216\u70B9\u51FB\u53F3\u4E0A\u89D2\u300C\u5BFC\u8BFB\u300D\u3002" : "Select any text in the note for the floating Lens, ask about the whole note below, or click Brief."
+      });
+    } else {
+      const list = stage.createDiv({ cls: "sv-gm-list" });
+      for (const item of items) {
+        if (item.kind === "gloss") {
+          const g = item.data;
+          renderGlossCard(list, g, this.store, {
+            isActive: this.controller.getActiveId() === g.id,
+            isBusy: this.controller.isBusy(g.id),
+            onActivate: () => {
+              for (const other of this.store.getGlosses(this.currentPath)) {
+                if (other.id !== g.id && !other.collapsed) {
+                  other.collapsed = true;
+                  void this.store.upsertGloss(other, true);
+                }
+              }
+              if (g.collapsed) {
+                g.collapsed = false;
+                void this.store.upsertGloss(g, true);
+              }
+              this.controller.setActiveId(g.id);
+            },
+            onCollapse: () => {
+              g.collapsed = true;
+              if (this.controller.getActiveId() === g.id) {
+                this.controller.setActiveId(null);
+              }
+              void this.store.upsertGloss(g);
+            },
+            onJumpPara: (p) => void this.controller.jumpToParagraph(this.currentPath, p),
+            onFollowUp: (q, opts) => void this.controller.followUp(g, q, opts),
+            onRetry: () => void this.controller.retry(g),
+            onStop: () => this.controller.stop(g.id),
+            onDelete: () => void this.store.deleteGloss(this.currentPath, g.id),
+            onRelatedAction: (nextAct) => void this.controller.createAndRunGloss({
+              articlePath: this.currentPath,
+              action: nextAct,
+              quote: g.quote,
+              fromPara: g.fromPara
+            }),
+            onIllustrate: () => void this.controller.addIllustration(g),
+            onSaveWord: (def, quote) => void this.controller.saveWordFromGloss(def, this.currentPath, quote)
+          });
+        } else {
+          const ann = item.data;
+          renderNoteCard(list, ann, this.store, {
+            isActive: this.controller.getActiveId() === ann.id,
+            onActivate: () => this.controller.setActiveId(ann.id),
+            onJumpPara: (p) => void this.controller.jumpToParagraph(this.currentPath, p),
+            onChangeColor: (c) => {
+              ann.color = c;
+              ann.updatedAt = Date.now();
+              void this.store.upsertAnnotation(ann);
+            },
+            onUpdateNote: (txt) => {
+              ann.note = txt;
+              ann.updatedAt = Date.now();
+              void this.store.upsertAnnotation(ann);
+            },
+            onDelete: () => void this.store.deleteAnnotation(this.currentPath, ann.id)
+          });
+        }
+      }
+    }
+    const composer = root.createDiv({ cls: "composer sv-gm-composer" });
+    if (items.length === 0) {
+      const chips = composer.createDiv({ cls: "sv-gm-starters" });
+      for (const q of ARTICLE_QUESTIONS) {
+        const chip = chips.createEl("button", {
+          cls: "lens-starter sv-gm-starter",
+          text: q,
+          attr: { type: "button" }
+        });
+        chip.addEventListener("click", () => {
+          void this.controller.createAndRunGloss({
+            articlePath: this.currentPath,
+            action: "ask",
+            question: q,
+            web: this.webOn,
+            illustrate: this.illustrateOn
+          });
+        });
+      }
+    }
+    const form = composer.createEl("form", { cls: "sv-gm-composer-form" });
+    const input = form.createEl("input", {
+      cls: "sv-gm-composer-input",
+      attr: {
+        type: "text",
+        placeholder: zh ? "\u5BF9\u6574\u7BC7\u7B14\u8BB0\u63D0\u95EE\u2026 ( / )" : "Ask about the whole note\u2026 ( / )"
+      }
+    });
+    input.value = prevComposerVal;
+    this.composerInput = input;
+    const webAvail = isWebSearchConfigured(this.store.settings);
+    const imgAvail = isImageGenConfigured(this.store.settings);
+    if (webAvail) {
+      const wb = form.createEl("button", {
+        cls: `sv-gm-tool-toggle${this.webOn ? " is-on" : ""}`,
+        attr: { type: "button", title: zh ? "\u8054\u7F51\u641C\u7D22" : "Web search" }
+      });
+      (0, import_obsidian6.setIcon)(wb, "globe");
+      wb.addEventListener("click", () => {
+        this.webOn = !this.webOn;
+        wb.toggleClass("is-on", this.webOn);
+      });
+    }
+    if (imgAvail) {
+      const ib = form.createEl("button", {
+        cls: `sv-gm-tool-toggle${this.illustrateOn ? " is-on" : ""}`,
+        attr: { type: "button", title: zh ? "\u751F\u6210\u914D\u56FE" : "Illustrate" }
+      });
+      (0, import_obsidian6.setIcon)(ib, "image");
+      ib.addEventListener("click", () => {
+        this.illustrateOn = !this.illustrateOn;
+        ib.toggleClass("is-on", this.illustrateOn);
+      });
+    }
+    const sendBtn = form.createEl("button", {
+      cls: "sv-g-followup-submit",
+      attr: { type: "submit", title: zh ? "\u53D1\u9001" : "Ask" }
+    });
+    (0, import_obsidian6.setIcon)(sendBtn, "arrow-up");
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = input.value.trim();
+      if (!q || !this.currentPath) return;
+      input.value = "";
+      void this.controller.createAndRunGloss({
+        articlePath: this.currentPath,
+        action: "ask",
+        question: q,
+        web: this.webOn,
+        illustrate: this.illustrateOn
+      });
+    });
+    if (composerFocused) {
+      input.focus();
+    } else if (focusedFollowupId) {
+      const targetInput = root.querySelector(
+        `[data-gloss-id="${focusedFollowupId}"] .sv-g-followup-input`
+      );
+      if (targetInput) {
+        targetInput.value = focusedFollowupVal;
+        targetInput.focus();
+      }
+    }
+  }
+  renderBriefSection(stage, brief, zh) {
+    const box = stage.createDiv({ cls: "sv-brief-card" });
+    const head = box.createDiv({ cls: "sv-brief-head" });
+    head.createSpan({ cls: "sv-g-action-tag", text: zh ? "\u5168\u6587\u5BFC\u8BFB" : "Brief" });
+    const toggleBtn = head.createEl("button", {
+      cls: "sv-g-icon-btn",
+      attr: { type: "button" }
+    });
+    (0, import_obsidian6.setIcon)(toggleBtn, this.briefExpanded ? "chevron-up" : "chevron-down");
+    head.addEventListener("click", () => {
+      this.briefExpanded = !this.briefExpanded;
+      this.render();
+    });
+    if (!this.briefExpanded) return;
+    if (this.controller.isBriefLoading(this.currentPath) && !brief) {
+      const skel = box.createDiv({ cls: "sv-g-shimmer-wrap" });
+      skel.createDiv({ cls: "shimmer sv-g-shimmer-1" });
+      skel.createDiv({ cls: "shimmer sv-g-shimmer-2" });
+      return;
+    }
+    if (!brief) return;
+    if (brief.gist) {
+      box.createDiv({ cls: "sv-brief-gist", text: brief.gist });
+    }
+    if (brief.sections.length > 0) {
+      const secs = box.createDiv({ cls: "sv-brief-sections" });
+      for (const s of brief.sections) {
+        const pill = secs.createEl("button", {
+          cls: "sv-brief-sec-pill",
+          text: `${s.title} \xB7 \xB6${s.start}`,
+          attr: { type: "button" }
+        });
+        pill.addEventListener(
+          "click",
+          () => void this.controller.jumpToParagraph(this.currentPath, s.start)
+        );
+      }
+    }
+    if (brief.claims.length > 0) {
+      const cl = box.createDiv({ cls: "sv-brief-list" });
+      cl.createDiv({ cls: "sv-sa-label", text: zh ? "\u6838\u5FC3\u8BBA\u70B9" : "Claims" });
+      for (const c of brief.claims) {
+        const row = cl.createDiv({ cls: "sv-brief-item" });
+        row.createSpan({ text: c.text });
+        if (c.cite > 0) {
+          const b = row.createEl("button", { cls: "cite", text: `\xB6${c.cite}`, attr: { type: "button" } });
+          b.addEventListener(
+            "click",
+            () => void this.controller.jumpToParagraph(this.currentPath, c.cite)
+          );
+        }
+      }
+    }
+    if (brief.caveats.length > 0) {
+      const cv = box.createDiv({ cls: "sv-brief-list" });
+      cv.createDiv({ cls: "sv-sa-label", text: zh ? "\u6CE8\u610F\u4E8B\u9879 / \u5C40\u9650" : "Caveats" });
+      for (const c of brief.caveats) {
+        const row = cv.createDiv({ cls: "sv-brief-item" });
+        row.createSpan({ text: c.text });
+        if (c.cite > 0) {
+          const b = row.createEl("button", { cls: "cite", text: `\xB6${c.cite}`, attr: { type: "button" } });
+          b.addEventListener(
+            "click",
+            () => void this.controller.jumpToParagraph(this.currentPath, c.cite)
+          );
+        }
+      }
+    }
+  }
+};
+
 // src/highlighter.ts
 var import_state = require("@codemirror/state");
 var import_view = require("@codemirror/view");
-var import_obsidian3 = require("obsidian");
+var import_obsidian7 = require("obsidian");
 
 // src/model.ts
 var EBBINGHAUS_STAGES = [0.5, 1, 3, 7, 15, 30, 60];
@@ -1278,7 +3573,7 @@ function createEditorHighlightExtension(store) {
       }
       buildDecorations(view) {
         this.viewRef = view;
-        const notePath = view.state.field(import_obsidian3.editorInfoField, false)?.file?.path ?? "";
+        const notePath = view.state.field(import_obsidian7.editorInfoField, false)?.file?.path ?? "";
         const { regex, byKey } = getMatcher(notePath);
         if (!regex) return import_view.Decoration.none;
         const builder = new import_state.RangeSetBuilder();
@@ -1414,7 +3709,7 @@ function refreshAllReadingViews(app, store) {
   const leaves = app.workspace.getLeavesOfType("markdown");
   for (const leaf of leaves) {
     const view = leaf.view;
-    if (!(view instanceof import_obsidian3.MarkdownView)) continue;
+    if (!(view instanceof import_obsidian7.MarkdownView)) continue;
     const previewEl = view.previewMode?.containerEl;
     if (!previewEl) continue;
     const existing = previewEl.querySelectorAll("ruby.sv-ww-ruby, span.sv-hl-word");
@@ -1438,8 +3733,418 @@ function refreshAllReadingViews(app, store) {
   }
 }
 
+// src/lens.ts
+var import_obsidian8 = require("obsidian");
+var LensController = class {
+  constructor(app, store, controller, onOpenMargin) {
+    this.app = app;
+    this.store = store;
+    this.controller = controller;
+    this.el = null;
+    this.menuEl = null;
+    this.mode = "actions";
+    this.snapshot = null;
+    this.moreOpen = false;
+    this.webOn = false;
+    this.illustrateOn = false;
+    this.selectedColor = "yellow";
+    this.mouseDownInside = false;
+    this.lastPointerType = "mouse";
+    this.selTimer = null;
+    this.onOpenMargin = onOpenMargin;
+  }
+  attach(registerDomEvent) {
+    registerDomEvent(document, "pointerdown", (ev) => {
+      const pe = ev;
+      if (pe.pointerType) this.lastPointerType = pe.pointerType;
+      const target = ev.target;
+      this.mouseDownInside = Boolean(this.el && target && this.el.contains(target));
+      if (!this.mouseDownInside) {
+        this.moreOpen = false;
+        this.hide();
+      }
+    });
+    registerDomEvent(document, "pointerup", (ev) => {
+      const pe = ev;
+      if (pe.pointerType) this.lastPointerType = pe.pointerType;
+      if (this.mouseDownInside) {
+        this.mouseDownInside = false;
+        return;
+      }
+      setTimeout(() => this.checkSelection(), 30);
+    });
+    registerDomEvent(document, "selectionchange", () => {
+      if (this.mouseDownInside) return;
+      if (this.mode !== "actions") return;
+      if (this.selTimer !== null) window.clearTimeout(this.selTimer);
+      this.selTimer = window.setTimeout(() => {
+        this.selTimer = null;
+        this.checkSelection();
+      }, 220);
+    });
+    if (window.visualViewport) {
+      registerDomEvent(window.visualViewport, "resize", () => {
+        this.positionLens();
+      });
+    }
+    registerDomEvent(document, "keyup", (ev) => {
+      const ke = ev;
+      if (ke.shiftKey || ke.key === "ArrowLeft" || ke.key === "ArrowRight" || ke.key === "ArrowUp" || ke.key === "ArrowDown") {
+        setTimeout(() => this.checkSelection(), 20);
+      }
+    });
+    registerDomEvent(document, "keydown", (ev) => {
+      if (!this.el || !this.snapshot) return;
+      const ke = ev;
+      if (ke.key === "Escape") {
+        ke.preventDefault();
+        this.hide();
+        return;
+      }
+      if (this.mode === "actions" && !ke.ctrlKey && !ke.metaKey && !ke.altKey && ke.key.length === 1 && /\S/.test(ke.key)) {
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
+        ke.preventDefault();
+        this.mode = "ask";
+        this.render(ke.key);
+      }
+    });
+  }
+  destroy() {
+    this.hide();
+  }
+  hide() {
+    if (this.el) {
+      this.el.remove();
+      this.el = null;
+      this.menuEl = null;
+    }
+    this.snapshot = null;
+    this.mode = "actions";
+    this.moreOpen = false;
+  }
+  checkSelection() {
+    if (!this.store.settings.lensEnabled) return;
+    const md = this.app.workspace.getActiveViewOfType(import_obsidian8.MarkdownView);
+    if (!md?.file) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    const quote = sel.toString().trim();
+    if (!quote || quote.length < 2) return;
+    const range = sel.getRangeAt(0);
+    const anchorEl = range.commonAncestorContainer.nodeType === Node.TEXT_NODE ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
+    if (!anchorEl) return;
+    const inNote = Boolean(
+      anchorEl.closest(".markdown-preview-view") || anchorEl.closest(".cm-editor")
+    );
+    if (!inNote) return;
+    const rect = range.getBoundingClientRect();
+    if (!rect || rect.width === 0 && rect.height === 0) return;
+    let line;
+    if (md.getMode() === "source") {
+      line = md.editor.getCursor("from").line + 1;
+    }
+    this.snapshot = {
+      articlePath: md.file.path,
+      quote,
+      line,
+      rect
+    };
+    this.mode = "actions";
+    this.moreOpen = false;
+    this.render();
+  }
+  render(initialAskChar) {
+    if (!this.snapshot) return;
+    if (!this.el) {
+      this.el = document.body.createDiv({ cls: "lens sv-lens" });
+    }
+    const el = this.el;
+    el.empty();
+    const zh = this.store.settings.lang === "zh";
+    const { quote, articlePath, line } = this.snapshot;
+    if (this.mode === "actions") {
+      const row = el.createDiv({ cls: "sv-lens-row" });
+      const askBtn = row.createEl("button", {
+        cls: "lens-btn sv-lens-ask",
+        attr: { type: "button", title: zh ? "\u8F93\u5165\u4EFB\u4F55\u95EE\u9898" : "Type any question" }
+      });
+      askBtn.createSpan({ cls: "lens-caret" });
+      askBtn.createSpan({ text: zh ? "\u63D0\u95EE" : "Ask" });
+      askBtn.addEventListener("click", () => {
+        this.mode = "ask";
+        this.render();
+      });
+      this.addActionBtn(row, "explain", zh);
+      const secondAct = isShortSelection(quote) ? "define" : "simplify";
+      this.addActionBtn(row, secondAct, zh);
+      const moreBtn = row.createEl("button", {
+        cls: "lens-btn sv-lens-more-btn",
+        attr: { type: "button", title: zh ? "\u66F4\u591A\u64CD\u4F5C" : "More actions" }
+      });
+      (0, import_obsidian8.setIcon)(moreBtn, "more-horizontal");
+      moreBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.moreOpen = !this.moreOpen;
+        this.toggleMoreMenu(el, zh);
+      });
+      row.createSpan({ cls: "sv-lens-sep" });
+      for (const c of MARKER_COLORS) {
+        const dot = row.createEl("button", {
+          cls: `lens-dot sv-marker-${c}`,
+          attr: { type: "button", title: zh ? `\u9AD8\u4EAE (${c})` : `Highlight (${c})` }
+        });
+        dot.addEventListener("click", async () => {
+          const snap = this.snapshot;
+          if (!snap) return;
+          this.hide();
+          await this.onOpenMargin(snap.articlePath);
+          await this.controller.addOrToggleAnnotation(snap.articlePath, snap.quote, c, snap.line);
+        });
+      }
+      const noteBtn = row.createEl("button", {
+        cls: "lens-btn sv-lens-icon",
+        attr: { type: "button", title: zh ? "\u5199\u6279\u6CE8" : "Add note" }
+      });
+      (0, import_obsidian8.setIcon)(noteBtn, "pencil");
+      noteBtn.addEventListener("click", () => {
+        this.mode = "note";
+        this.render();
+      });
+      const copyBtn = row.createEl("button", {
+        cls: "lens-btn sv-lens-icon",
+        attr: { type: "button", title: zh ? "\u590D\u5236\u5F15\u6587" : "Copy quote" }
+      });
+      (0, import_obsidian8.setIcon)(copyBtn, "copy");
+      copyBtn.addEventListener("click", async () => {
+        await navigator.clipboard.writeText(quote);
+        new import_obsidian8.Notice(zh ? "\u5DF2\u590D\u5236\u5F15\u6587" : "Quote copied");
+        this.hide();
+      });
+      if (this.moreOpen) {
+        this.toggleMoreMenu(el, zh);
+      }
+    } else if (this.mode === "ask") {
+      const wrap = el.createDiv({ cls: "lens-morph sv-lens-ask-wrap" });
+      const form = wrap.createEl("form", { cls: "sv-lens-ask-form" });
+      const input = form.createEl("input", {
+        cls: "sv-lens-input",
+        attr: {
+          type: "text",
+          enterkeyhint: "send",
+          placeholder: zh ? "\u9488\u5BF9\u8FD9\u6BB5\u5185\u5BB9\u63D0\u95EE\u2026" : "Ask about this selection\u2026"
+        }
+      });
+      if (initialAskChar) input.value = initialAskChar;
+      if (isWebSearchConfigured(this.store.settings)) {
+        const wb = form.createEl("button", {
+          cls: `sv-gm-tool-toggle${this.webOn ? " is-on" : ""}`,
+          attr: { type: "button", title: zh ? "\u8054\u7F51\u641C\u7D22" : "Web search" }
+        });
+        (0, import_obsidian8.setIcon)(wb, "globe");
+        wb.addEventListener("click", () => {
+          this.webOn = !this.webOn;
+          wb.toggleClass("is-on", this.webOn);
+        });
+      }
+      if (isImageGenConfigured(this.store.settings)) {
+        const ib = form.createEl("button", {
+          cls: `sv-gm-tool-toggle${this.illustrateOn ? " is-on" : ""}`,
+          attr: { type: "button", title: zh ? "\u751F\u6210\u914D\u56FE" : "Illustrate" }
+        });
+        (0, import_obsidian8.setIcon)(ib, "image");
+        ib.addEventListener("click", () => {
+          this.illustrateOn = !this.illustrateOn;
+          ib.toggleClass("is-on", this.illustrateOn);
+        });
+      }
+      const submitBtn = form.createEl("button", {
+        cls: "sv-g-followup-submit",
+        attr: { type: "submit" }
+      });
+      (0, import_obsidian8.setIcon)(submitBtn, "arrow-up");
+      const starters = wrap.createDiv({ cls: "sv-lens-starters" });
+      const chips = zh ? ["\u8FD9\u6BB5\u6838\u5FC3\u60F3\u8BF4\u4EC0\u4E48\uFF1F", "\u4E3E\u4E2A\u76F4\u89C2\u4F8B\u5B50", "\u548C\u4E0A\u4E0B\u6587\u4EC0\u4E48\u5173\u7CFB\uFF1F"] : ["Why does this matter?", "Give a concrete example", "How does it connect?"];
+      for (const c of chips) {
+        const btn = starters.createEl("button", {
+          cls: "lens-starter",
+          text: c,
+          attr: { type: "button" }
+        });
+        btn.addEventListener("click", () => {
+          void this.submitAsk(c);
+        });
+      }
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const q = input.value.trim();
+        if (!q) return;
+        void this.submitAsk(q);
+      });
+      setTimeout(() => {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }, 10);
+    } else if (this.mode === "note") {
+      const wrap = el.createDiv({ cls: "lens-morph sv-lens-note-wrap" });
+      const top = wrap.createDiv({ cls: "sv-lens-note-top" });
+      for (const c of MARKER_COLORS) {
+        const dot = top.createEl("button", {
+          cls: `lens-dot sv-marker-${c}${this.selectedColor === c ? " is-on" : ""}`,
+          attr: { type: "button" }
+        });
+        dot.addEventListener("click", () => {
+          this.selectedColor = c;
+          top.querySelectorAll(".lens-dot").forEach((d, i) => {
+            d.toggleClass("is-on", MARKER_COLORS[i] === c);
+          });
+        });
+      }
+      const ta = wrap.createEl("textarea", {
+        cls: "sv-lens-textarea",
+        attr: { rows: "2", placeholder: zh ? "\u5199\u4E0B\u6279\u6CE8\u2026 (Ctrl+Enter \u4FDD\u5B58)" : "Write a note\u2026 (Ctrl+Enter)" }
+      });
+      const saveBtn = wrap.createEl("button", {
+        cls: "sv-lens-save-note",
+        text: zh ? "\u4FDD\u5B58\u6279\u6CE8" : "Save note",
+        attr: { type: "button" }
+      });
+      const commitNote = async () => {
+        const txt = ta.value.trim();
+        this.hide();
+        await this.onOpenMargin(articlePath);
+        await this.controller.addOrToggleAnnotation(articlePath, quote, this.selectedColor, line, txt);
+      };
+      saveBtn.addEventListener("click", () => void commitNote());
+      ta.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+          e.preventDefault();
+          void commitNote();
+        }
+      });
+      setTimeout(() => ta.focus(), 10);
+    }
+    this.positionLens();
+  }
+  addActionBtn(row, action, zh) {
+    const info = GLOSS_ACTIONS[action];
+    const btn = row.createEl("button", {
+      cls: "lens-btn",
+      attr: { type: "button", title: zh ? info.hintZh : info.hint }
+    });
+    const ic = btn.createSpan({ cls: "sv-lens-btn-ic" });
+    (0, import_obsidian8.setIcon)(ic, this.iconForAction(action));
+    btn.createSpan({ text: zh ? info.labelZh : info.label });
+    btn.addEventListener("click", () => {
+      void this.triggerAction(action);
+    });
+  }
+  iconForAction(action) {
+    switch (action) {
+      case "explain":
+        return "sparkles";
+      case "define":
+        return "book-open";
+      case "simplify":
+        return "languages";
+      case "check":
+        return "globe";
+      case "connect":
+        return "link";
+      case "counter":
+        return "scale";
+      case "illustrate":
+        return "image";
+      default:
+        return "message-square";
+    }
+  }
+  toggleMoreMenu(lensEl, zh) {
+    if (this.menuEl) {
+      this.menuEl.remove();
+      this.menuEl = null;
+    }
+    if (!this.moreOpen || !this.snapshot) return;
+    const menu = lensEl.createDiv({ cls: "lens-menu sv-lens-menu" });
+    this.menuEl = menu;
+    const extra = isShortSelection(this.snapshot.quote) ? ["simplify", "check", "connect", "counter", "illustrate"] : ["define", "check", "connect", "counter", "illustrate"];
+    for (const act of extra) {
+      const info = GLOSS_ACTIONS[act];
+      const item = menu.createEl("button", {
+        cls: "lens-item sv-lens-menu-item",
+        attr: { type: "button" }
+      });
+      const left = item.createSpan({ cls: "sv-lens-menu-left" });
+      const ic = left.createSpan({ cls: "sv-lens-btn-ic" });
+      (0, import_obsidian8.setIcon)(ic, this.iconForAction(act));
+      left.createSpan({ cls: "sv-lens-menu-label", text: zh ? info.labelZh : info.label });
+      item.createSpan({ cls: "sv-lens-menu-hint", text: zh ? info.hintZh : info.hint });
+      item.addEventListener("click", () => {
+        void this.triggerAction(act);
+      });
+    }
+  }
+  async triggerAction(action) {
+    const snap = this.snapshot;
+    if (!snap) return;
+    this.hide();
+    await this.onOpenMargin(snap.articlePath);
+    await this.controller.createAndRunGloss({
+      articlePath: snap.articlePath,
+      action,
+      quote: snap.quote,
+      line: snap.line
+    });
+  }
+  async submitAsk(question) {
+    const snap = this.snapshot;
+    if (!snap) return;
+    const web = this.webOn;
+    const illustrate = this.illustrateOn;
+    this.hide();
+    await this.onOpenMargin(snap.articlePath);
+    await this.controller.createAndRunGloss({
+      articlePath: snap.articlePath,
+      action: "ask",
+      quote: snap.quote,
+      question,
+      line: snap.line,
+      web,
+      illustrate
+    });
+  }
+  positionLens() {
+    if (!this.el || !this.snapshot) return;
+    const isPhone = document.body.classList.contains("is-phone");
+    const isTouch = document.body.classList.contains("is-mobile") || window.matchMedia?.("(pointer: coarse)").matches;
+    const isPencil = this.lastPointerType === "pen";
+    if (isPhone || isTouch && !isPencil) {
+      this.el.addClass("is-docked");
+      this.el.style.left = "";
+      this.el.style.top = "";
+      const vv = window.visualViewport;
+      const kbOffset = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+      this.el.style.bottom = `calc(12px + var(--safe-area-inset-bottom, 0px) + ${Math.round(kbOffset)}px)`;
+      return;
+    }
+    this.el.removeClass("is-docked");
+    this.el.style.bottom = "";
+    const rect = this.snapshot.rect;
+    const elRect = this.el.getBoundingClientRect();
+    const pad = 10;
+    let left = rect.left + rect.width / 2 - elRect.width / 2;
+    left = Math.max(pad, Math.min(window.innerWidth - elRect.width - pad, left));
+    let top = isPencil ? rect.bottom + 12 : rect.top - elRect.height - 10;
+    if (top < pad || top + elRect.height > window.innerHeight - pad) {
+      top = isPencil ? Math.max(pad, rect.top - elRect.height - 10) : Math.min(window.innerHeight - elRect.height - pad, rect.bottom + 10);
+    }
+    this.el.style.left = `${Math.round(left)}px`;
+    this.el.style.top = `${Math.round(top)}px`;
+  }
+};
+
 // src/practiceModal.ts
-var import_obsidian4 = require("obsidian");
+var import_obsidian9 = require("obsidian");
 
 // src/session.ts
 var CHOICE_KINDS = ["listen", "cloze"];
@@ -1912,7 +4617,7 @@ function buildSentenceSegments(sentence, entry, blanked) {
 }
 
 // src/practiceModal.ts
-var PracticeModal = class extends import_obsidian4.Modal {
+var PracticeModal = class extends import_obsidian9.Modal {
   constructor(app, store, words, initialMode = "mixed") {
     super(app);
     this.store = store;
@@ -2043,7 +4748,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
       cls: "sv-icon-btn",
       attr: { "aria-label": SoundFX.enabled ? "Mute sound" : "Enable sound" }
     });
-    (0, import_obsidian4.setIcon)(soundBtn, SoundFX.enabled ? "volume-2" : "volume-x");
+    (0, import_obsidian9.setIcon)(soundBtn, SoundFX.enabled ? "volume-2" : "volume-x");
     soundBtn.addEventListener("click", () => {
       SoundFX.enabled = !SoundFX.enabled;
       this.store.settings.soundEnabled = SoundFX.enabled;
@@ -2283,7 +4988,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
     return text.replace(/\s*<br\s*\/?>\s*/gi, "\n");
   }
   bindMobileInputScroll(el) {
-    if (!import_obsidian4.Platform.isMobile) return;
+    if (!import_obsidian9.Platform.isMobile) return;
     el.addEventListener("focus", () => {
       window.setTimeout(() => {
         el.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -2375,7 +5080,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
       this.session.composeText = area.value;
     });
     this.bindMobileInputScroll(area);
-    if (!revealed && !import_obsidian4.Platform.isMobile) window.setTimeout(() => area.focus(), 40);
+    if (!revealed && !import_obsidian9.Platform.isMobile) window.setTimeout(() => area.focus(), 40);
     if (revealed) {
       const refs = entry.sources.filter((s) => s.sentence && s.title !== "\u6211\u7684\u4F8B\u53E5").slice(0, 2);
       const box = stage.createDiv({ cls: "sv-card sv-compose-refs" });
@@ -2410,7 +5115,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
       }
     });
     this.bindMobileInputScroll(input);
-    if (!disabled && !import_obsidian4.Platform.isMobile) window.setTimeout(() => input.focus(), 40);
+    if (!disabled && !import_obsidian9.Platform.isMobile) window.setTimeout(() => input.focus(), 40);
   }
   // MARK: Dictation Stage (with SpellingDiff + Write Again loop)
   renderDictationStage(stage, entry, t) {
@@ -2522,7 +5227,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
       }
     });
     this.bindMobileInputScroll(input);
-    if (!checked && !import_obsidian4.Platform.isMobile) {
+    if (!checked && !import_obsidian9.Platform.isMobile) {
       window.setTimeout(() => input.focus(), 40);
     }
   }
@@ -2591,7 +5296,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
     } else if (SELF_RATED_KINDS.includes(kind)) {
       if (this.session.cardRevealed) {
         const row = dock.createDiv({ cls: "sv-flashcard-rates" });
-        const suffix = (n) => import_obsidian4.Platform.isMobile ? "" : ` (${n})`;
+        const suffix = (n) => import_obsidian9.Platform.isMobile ? "" : ` (${n})`;
         const b1 = row.createEl("button", {
           cls: "sv-btn sv-rate-again",
           text: `\u2715 ${t("practice.forgot")}${suffix(1)}`
@@ -2690,7 +5395,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
           cls: "sv-icon-btn",
           attr: { "aria-label": "Speak" }
         });
-        (0, import_obsidian4.setIcon)(playBtn, "volume-2");
+        (0, import_obsidian9.setIcon)(playBtn, "volume-2");
         playBtn.addEventListener(
           "click",
           () => Speech.say(w, this.store.settings.accent, false)
@@ -2738,7 +5443,7 @@ var PracticeModal = class extends import_obsidian4.Modal {
     const span = parent.createSpan({
       cls: small ? "sv-icon-inline is-sm" : "sv-icon-inline"
     });
-    (0, import_obsidian4.setIcon)(span, icon);
+    (0, import_obsidian9.setIcon)(span, icon);
   }
   addStatTile(parent, val, lbl, tone) {
     const tile = parent.createDiv({ cls: "sv-stat-tile" });
@@ -2748,9 +5453,9 @@ var PracticeModal = class extends import_obsidian4.Modal {
 };
 
 // src/settings.ts
-var import_obsidian5 = require("obsidian");
+var import_obsidian10 = require("obsidian");
 var CUSTOM_MODEL_VALUE = "__custom__";
-var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
+var ScholiaSettingTab = class extends import_obsidian10.PluginSettingTab {
   constructor(app, plugin, store) {
     super(app, plugin);
     this.store = store;
@@ -2761,46 +5466,46 @@ var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
     containerEl.empty();
     const s = this.store.settings;
     const zh = s.lang === "zh";
-    new import_obsidian5.Setting(containerEl).setName("Interface language / \u754C\u9762\u8BED\u8A00").addDropdown(
+    new import_obsidian10.Setting(containerEl).setName("Interface language / \u754C\u9762\u8BED\u8A00").addDropdown(
       (d) => d.addOption("zh", "\u4E2D\u6587").addOption("en", "English").setValue(s.lang).onChange(async (v) => {
         s.lang = v;
         await this.store.save();
         this.display();
       })
     );
-    new import_obsidian5.Setting(containerEl).setName("Pronunciation accent / \u53D1\u97F3\u53E3\u97F3").addDropdown(
+    new import_obsidian10.Setting(containerEl).setName("Pronunciation accent / \u53D1\u97F3\u53E3\u97F3").addDropdown(
       (d) => d.addOption("en-US", "US English").addOption("en-GB", "UK English").setValue(s.accent).onChange(async (v) => {
         s.accent = v;
         await this.store.save();
       })
     );
-    new import_obsidian5.Setting(containerEl).setName("Definition display / \u91CA\u4E49\u5C55\u793A").addDropdown(
+    new import_obsidian10.Setting(containerEl).setName("Definition display / \u91CA\u4E49\u5C55\u793A").addDropdown(
       (d) => d.addOption("bilingual", "Bilingual / \u53CC\u8BED").addOption("native", "Native only / \u4EC5\u4E2D\u6587").addOption("english", "English only / \u4EC5\u82F1\u6587").setValue(s.display).onChange(async (v) => {
         s.display = v;
         await this.store.save();
       })
     );
-    new import_obsidian5.Setting(containerEl).setName("Practice sound effects / \u7EC3\u4E60\u63D0\u793A\u97F3").addToggle(
+    new import_obsidian10.Setting(containerEl).setName("Practice sound effects / \u7EC3\u4E60\u63D0\u793A\u97F3").addToggle(
       (tg) => tg.setValue(s.soundEnabled).onChange(async (v) => {
         s.soundEnabled = v;
         SoundFX.enabled = v;
         await this.store.save();
       })
     );
-    new import_obsidian5.Setting(containerEl).setName("Words per round / \u6BCF\u8F6E\u7EC3\u4E60\u8BCD\u6570").addSlider(
+    new import_obsidian10.Setting(containerEl).setName("Words per round / \u6BCF\u8F6E\u7EC3\u4E60\u8BCD\u6570").addSlider(
       (sl) => sl.setLimits(5, 30, 1).setValue(s.roundSize).setDynamicTooltip().onChange(async (v) => {
         s.roundSize = v;
         await this.store.save();
       })
     );
-    new import_obsidian5.Setting(containerEl).setName("Markdown export folder / Markdown \u5BFC\u51FA\u76EE\u5F55").setDesc("Folder in your vault where word notes with YAML frontmatter are exported.").addText(
+    new import_obsidian10.Setting(containerEl).setName("Markdown export folder / Markdown \u5BFC\u51FA\u76EE\u5F55").setDesc("Folder in your vault where word notes with YAML frontmatter are exported.").addText(
       (tx) => tx.setValue(s.exportFolder).onChange(async (v) => {
         s.exportFolder = v.trim() || "Vocabulary";
         await this.store.save();
       })
     );
-    new import_obsidian5.Setting(containerEl).setName("Word Wise / \u884C\u95F4\u91CA\u4E49").setHeading();
-    new import_obsidian5.Setting(containerEl).setName("Enable Word Wise / \u542F\u7528\u884C\u95F4\u91CA\u4E49").setDesc(
+    new import_obsidian10.Setting(containerEl).setName("Word Wise / \u884C\u95F4\u91CA\u4E49").setHeading();
+    new import_obsidian10.Setting(containerEl).setName("Enable Word Wise / \u542F\u7528\u884C\u95F4\u91CA\u4E49").setDesc(
       "Show concise inline glosses above unmastered saved words (and AI-scanned difficult words). Mastered words stay clean."
     ).addToggle(
       (tg) => tg.setValue(s.wordWiseEnabled).onChange(async (v) => {
@@ -2808,22 +5513,22 @@ var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
         await this.store.save();
       })
     );
-    new import_obsidian5.Setting(containerEl).setName("Word Wise gloss language / \u884C\u95F4\u91CA\u4E49\u8BED\u8A00").addDropdown(
+    new import_obsidian10.Setting(containerEl).setName("Word Wise gloss language / \u884C\u95F4\u91CA\u4E49\u8BED\u8A00").addDropdown(
       (d) => d.addOption("auto", "Auto (Native first / \u4F18\u5148\u4E2D\u6587)").addOption("native", "Native / \u4E2D\u6587\u7B80\u8BD1").addOption("english", "Simple English / \u7B80\u77ED\u82F1\u6587").setValue(s.wordWiseLang).onChange(async (v) => {
         s.wordWiseLang = v;
         await this.store.save();
       })
     );
-    new import_obsidian5.Setting(containerEl).setName("Reading level (AI Word Wise) / \u82F1\u8BED\u6C34\u5E73\u9608\u503C").setDesc("When running AI Word Wise on a note, only annotate words above this CEFR level.").addDropdown(
+    new import_obsidian10.Setting(containerEl).setName("Reading level (AI Word Wise) / \u82F1\u8BED\u6C34\u5E73\u9608\u503C").setDesc("When running AI Word Wise on a note, only annotate words above this CEFR level.").addDropdown(
       (d) => d.addOption("A2", "A2 (Elementary)").addOption("B1", "B1 (Intermediate)").addOption("B2", "B2 (Upper-Intermediate)").addOption("C1", "C1 (Advanced)").setValue(s.wordWiseLevel).onChange(async (v) => {
         s.wordWiseLevel = v;
         await this.store.save();
       })
     );
-    new import_obsidian5.Setting(containerEl).setName("AI models (Word Wise & lookup) / AI \u6A21\u578B\u914D\u7F6E\uFF08Word Wise \u4E0E\u67E5\u8BCD\uFF09").setHeading();
+    new import_obsidian10.Setting(containerEl).setName("AI models (Word Wise & lookup) / AI \u6A21\u578B\u914D\u7F6E\uFF08Word Wise \u4E0E\u67E5\u8BCD\uFF09").setHeading();
     const preset = getAIProviderPreset(s.aiProvider);
     const currentModel = s.aiModel.trim() || preset.defaultModel;
-    new import_obsidian5.Setting(containerEl).setName(zh ? "AI \u670D\u52A1\u5546 (Provider)" : "AI provider").setDesc(
+    new import_obsidian10.Setting(containerEl).setName(zh ? "AI \u670D\u52A1\u5546 (Provider)" : "AI provider").setDesc(
       `${zh ? preset.noteZh : preset.noteEn} ${zh ? "\u5207\u6362\u670D\u52A1\u5546\u65F6\u4F1A\u81EA\u52A8\u4FDD\u7559\u5404\u81EA\u7684 Key \u4E0E\u6A21\u578B\u914D\u7F6E\u3002" : "Each provider's API key, URL, and model are remembered when switching."}`
     ).addDropdown((d) => {
       for (const p of AI_PROVIDERS) {
@@ -2841,7 +5546,7 @@ var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
     });
     if (preset.models.length > 0) {
       const matchedPreset = preset.models.some((m) => m.id === currentModel);
-      new import_obsidian5.Setting(containerEl).setName(zh ? "\u5FEB\u901F\u9009\u62E9\u6A21\u578B (Model preset)" : "Model preset").setDesc(
+      new import_obsidian10.Setting(containerEl).setName(zh ? "\u5FEB\u901F\u9009\u62E9\u6A21\u578B (Model preset)" : "Model preset").setDesc(
         zh ? "\u9009\u62E9\u63A8\u8350\u6A21\u578B\uFF0C\u6216\u9009\u201C\u81EA\u5B9A\u4E49\u201D\u540E\u5728\u4E0B\u65B9\u8F93\u5165\u4EFB\u610F\u6A21\u578B ID\u3002" : "Pick a recommended model, or choose Custom to type any model ID below."
       ).addDropdown((d) => {
         for (const m of preset.models) {
@@ -2862,7 +5567,7 @@ var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
         );
       });
     }
-    new import_obsidian5.Setting(containerEl).setName(zh ? "\u6A21\u578B\u540D\u79F0 (Model ID)" : "Model ID").setDesc(
+    new import_obsidian10.Setting(containerEl).setName(zh ? "\u6A21\u578B\u540D\u79F0 (Model ID)" : "Model ID").setDesc(
       zh ? `\u5F53\u524D\u9ED8\u8BA4\uFF1A${preset.defaultModel}\u3002\u53EF\u76F4\u63A5\u8F93\u5165\u4EFB\u610F\u65B0\u53D1\u5E03\u7684\u6A21\u578B\u540D\u79F0\u3002` : `Default: ${preset.defaultModel}. You can type any model ID supported by this provider.`
     ).addText(
       (tx) => tx.setPlaceholder(preset.defaultModel).setValue(s.aiModel).onChange(async (v) => {
@@ -2871,7 +5576,7 @@ var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
         await this.store.save();
       })
     );
-    new import_obsidian5.Setting(containerEl).setName(
+    new import_obsidian10.Setting(containerEl).setName(
       preset.requiresApiKey ? "API key" : zh ? "API key\uFF08\u53EF\u9009\uFF09" : "API key (optional)"
     ).setDesc(
       preset.requiresApiKey ? zh ? `\u4EC5\u4FDD\u5B58\u5728\u672C\u5730 Obsidian \u63D2\u4EF6 data.json \u4E2D\uFF0C\u6309\u670D\u52A1\u5546\u5206\u522B\u4FDD\u5B58\u3002` : `Stored locally in Obsidian plugin data.json (saved separately per provider).` : zh ? `\u672C\u5730 Ollama / \u672C\u5730\u517C\u5BB9\u670D\u52A1\u65E0\u9700\u586B\u5199\uFF1B\u82E5\u63A5\u53E3\u9700\u8981\u9274\u6743\u518D\u586B\u5199\u3002` : `Leave empty for local Ollama/vLLM/LM Studio; fill only if your endpoint requires auth.`
@@ -2890,7 +5595,7 @@ var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
         this.display();
       });
     });
-    new import_obsidian5.Setting(containerEl).setName(zh ? "\u63A5\u53E3\u5730\u5740 (Base URL)" : "Base URL").setDesc(
+    new import_obsidian10.Setting(containerEl).setName(zh ? "\u63A5\u53E3\u5730\u5740 (Base URL)" : "Base URL").setDesc(
       zh ? `\u9ED8\u8BA4\u5730\u5740\uFF1A${preset.defaultBaseUrl}` : `Default: ${preset.defaultBaseUrl}`
     ).addText(
       (tx) => tx.setPlaceholder(preset.defaultBaseUrl).setValue(s.aiBaseUrl).onChange(async (v) => {
@@ -2906,13 +5611,13 @@ var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
         this.display();
       });
     });
-    new import_obsidian5.Setting(containerEl).setName(zh ? "\u8FDE\u901A\u6027\u6D4B\u8BD5 (Test connection)" : "Test connection").setDesc(
+    new import_obsidian10.Setting(containerEl).setName(zh ? "\u8FDE\u901A\u6027\u6D4B\u8BD5 (Test connection)" : "Test connection").setDesc(
       zh ? `\u5411 ${preset.name} (${currentModel}) \u53D1\u9001\u4E00\u6761\u6781\u7B80\u6D4B\u8BD5\u8BF7\u6C42\uFF0C\u9A8C\u8BC1 Word Wise \u4E0E\u67E5\u8BCD\u662F\u5426\u53EF\u7528\u3002` : `Send a tiny request to ${preset.name} (${currentModel}) to verify Word Wise and AI lookup.`
     ).addButton(
       (btn) => btn.setButtonText(zh ? "\u6D4B\u8BD5\u8FDE\u63A5" : "Test").setCta().onClick(async () => {
         const cfg = this.store.getAIConfig();
         if (!isAIConfigured(cfg)) {
-          new import_obsidian5.Notice(
+          new import_obsidian10.Notice(
             zh ? `\u8BF7\u5148\u4E3A ${preset.name} \u586B\u5199 API Key\uFF08\u6216\u914D\u7F6E\u672C\u5730\u63A5\u53E3\u5730\u5740\uFF09\u3002` : `Please configure an API key (or local endpoint) for ${preset.name} first.`,
             4e3
           );
@@ -2922,13 +5627,13 @@ var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
         btn.setButtonText(zh ? "\u6D4B\u8BD5\u4E2D\u2026" : "Testing\u2026");
         try {
           const res = await testAIConnection(cfg);
-          new import_obsidian5.Notice(
+          new import_obsidian10.Notice(
             zh ? `\u2713 ${res.providerName} (${res.model}) \u8FDE\u63A5\u6210\u529F \xB7 ${res.latencyMs}ms` : `\u2713 Connected to ${res.providerName} (${res.model}) in ${res.latencyMs}ms`,
             4e3
           );
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          new import_obsidian5.Notice(
+          new import_obsidian10.Notice(
             zh ? `\u8FDE\u63A5\u5931\u8D25\uFF1A${msg}` : `Connection failed: ${msg}`,
             6e3
           );
@@ -2938,17 +5643,94 @@ var ScholiaSettingTab = class extends import_obsidian5.PluginSettingTab {
         }
       })
     );
-    new import_obsidian5.Setting(containerEl).setName("Native meaning language / \u76EE\u6807\u91CA\u4E49\u8BED\u8A00").addText(
+    new import_obsidian10.Setting(containerEl).setName("Native meaning language / \u76EE\u6807\u91CA\u4E49\u8BED\u8A00").addText(
       (tx) => tx.setPlaceholder("Chinese").setValue(s.nativeLanguage).onChange(async (v) => {
         s.nativeLanguage = v.trim() || "Chinese";
         await this.store.save();
       })
     );
+    new import_obsidian10.Setting(containerEl).setName(zh ? "Gloss \u8FB9\u6CE8\u4E0E\u6D6E\u52A8\u5DE5\u5177\u680F" : "Gloss Margin & Lens").setHeading();
+    new import_obsidian10.Setting(containerEl).setName(zh ? "\u542F\u7528\u9009\u533A\u6D6E\u52A8\u5DE5\u5177\u680F (Lens)" : "Enable floating selection Lens").setDesc(
+      zh ? "\u5728\u7B14\u8BB0\u4E2D\u9009\u4E2D\u6587\u672C\u65F6\u5F39\u51FA Gloss \u5DE5\u5177\u680F\uFF08\u89E3\u91CA\u3001\u8BED\u5883\u8BCD\u5178\u3001\u7CBE\u6790\u3001\u9AD8\u4EAE\u3001\u6279\u6CE8\uFF09\u3002" : "Show the floating Gloss toolbar when selecting text in notes."
+    ).addToggle(
+      (tg) => tg.setValue(s.lensEnabled).onChange(async (v) => {
+        s.lensEnabled = v;
+        await this.store.save();
+      })
+    );
+    new import_obsidian10.Setting(containerEl).setName(zh ? "Gloss \u9ED8\u8BA4\u56DE\u7B54\u7BC7\u5E45" : "Default Gloss length").addDropdown(
+      (d) => d.addOption("short", zh ? "\u7B80\u77ED (<50 \u8BCD)" : "Short (<50 words)").addOption("normal", zh ? "\u9002\u4E2D (<90 \u8BCD)" : "Normal (<90 words)").addOption("long", zh ? "\u8BE6\u5C3D (~180 \u8BCD)" : "Long (~180 words)").setValue(s.glossLength).onChange(async (v) => {
+        s.glossLength = v;
+        await this.store.save();
+      })
+    );
+    new import_obsidian10.Setting(containerEl).setName(zh ? "Gloss \u56DE\u7B54\u8BED\u8A00" : "Gloss response language").addDropdown(
+      (d) => d.addOption("zh-CN", "\u7B80\u4F53\u4E2D\u6587").addOption("en", "English").addOption("auto", zh ? "\u81EA\u52A8\uFF08\u9ED8\u8BA4\u4E2D\u6587\uFF09" : "Auto").setValue(s.glossLanguage).onChange(async (v) => {
+        s.glossLanguage = v;
+        await this.store.save();
+      })
+    );
+    new import_obsidian10.Setting(containerEl).setName(zh ? "\u8054\u7F51\u641C\u7D22 API\uFF08\u7528\u4E8E Check \u6838\u67E5\u4E0E\u63D0\u95EE\uFF09" : "Web Search API (Fact-check & Ask)").setHeading();
+    new import_obsidian10.Setting(containerEl).setName(zh ? "\u641C\u7D22\u670D\u52A1\u5546" : "Web search provider").addDropdown(
+      (d) => d.addOption("none", zh ? "\u672A\u542F\u7528" : "Disabled").addOption("tavily", "Tavily").addOption("exa", "Exa").addOption("serper", "Serper (Google)").addOption("custom", zh ? "\u81EA\u5B9A\u4E49 JSON \u63A5\u53E3" : "Custom JSON endpoint").setValue(s.webSearchProvider).onChange(async (v) => {
+        s.webSearchProvider = v;
+        await this.store.save();
+        this.display();
+      })
+    );
+    if (s.webSearchProvider !== "none") {
+      new import_obsidian10.Setting(containerEl).setName("Web Search API Key").addText((tx) => {
+        tx.inputEl.type = "password";
+        tx.setPlaceholder("tvly-... / exa-... / ...").setValue(s.webSearchApiKey).onChange(async (v) => {
+          s.webSearchApiKey = v.trim();
+          await this.store.save();
+        });
+      });
+      new import_obsidian10.Setting(containerEl).setName(zh ? "\u641C\u7D22\u63A5\u53E3\u5730\u5740\uFF08\u53EF\u9009\uFF09" : "Web Search Base URL (optional)").setDesc(
+        zh ? "\u7559\u7A7A\u5219\u4F7F\u7528\u8BE5\u670D\u52A1\u5546\u9ED8\u8BA4\u5730\u5740\uFF1B\u9009\u62E9\u81EA\u5B9A\u4E49\u63A5\u53E3\u65F6\u5FC5\u586B\u3002" : "Leave blank for provider default; required for custom endpoints."
+      ).addText(
+        (tx) => tx.setPlaceholder("https://api.tavily.com/search").setValue(s.webSearchBaseUrl).onChange(async (v) => {
+          s.webSearchBaseUrl = v.trim();
+          await this.store.save();
+        })
+      );
+    }
+    new import_obsidian10.Setting(containerEl).setName(zh ? "AI \u751F\u56FE API\uFF08\u7528\u4E8E Illustrate \u914D\u56FE\u89E3\u91CA\uFF09" : "Image Generation API (Illustrate)").setHeading();
+    new import_obsidian10.Setting(containerEl).setName(zh ? "\u751F\u56FE\u670D\u52A1\u5546" : "Image generation provider").addDropdown(
+      (d) => d.addOption("none", zh ? "\u672A\u542F\u7528" : "Disabled").addOption("openai", "OpenAI Images (DALL\xB7E / gpt-image)").addOption("siliconflow", "SiliconFlow / \u7845\u57FA\u6D41\u52A8 (Kolors / FLUX)").addOption("gemini", "Google Gemini Imagen").addOption("custom", zh ? "\u81EA\u5B9A\u4E49 OpenAI \u517C\u5BB9 /images/generations" : "Custom /images/generations").setValue(s.imageGenProvider).onChange(async (v) => {
+        s.imageGenProvider = v;
+        await this.store.save();
+        this.display();
+      })
+    );
+    if (s.imageGenProvider !== "none") {
+      new import_obsidian10.Setting(containerEl).setName("Image API Key").addText((tx) => {
+        tx.inputEl.type = "password";
+        tx.setPlaceholder("sk-... / AIza...").setValue(s.imageGenApiKey).onChange(async (v) => {
+          s.imageGenApiKey = v.trim();
+          await this.store.save();
+        });
+      });
+      new import_obsidian10.Setting(containerEl).setName(zh ? "\u751F\u56FE\u6A21\u578B\u540D\uFF08\u53EF\u9009\uFF09" : "Image model (optional)").addText(
+        (tx) => tx.setPlaceholder(
+          s.imageGenProvider === "siliconflow" ? "Kwai-Kolors/Kolors" : s.imageGenProvider === "gemini" ? "imagen-3.0-generate-002" : "dall-e-3"
+        ).setValue(s.imageGenModel).onChange(async (v) => {
+          s.imageGenModel = v.trim();
+          await this.store.save();
+        })
+      );
+      new import_obsidian10.Setting(containerEl).setName(zh ? "\u751F\u56FE\u63A5\u53E3\u5730\u5740\uFF08\u53EF\u9009\uFF09" : "Image Base URL (optional)").addText(
+        (tx) => tx.setPlaceholder("https://api.openai.com/v1").setValue(s.imageGenBaseUrl).onChange(async (v) => {
+          s.imageGenBaseUrl = v.trim();
+          await this.store.save();
+        })
+      );
+    }
   }
 };
 
 // src/store.ts
-var import_obsidian6 = require("obsidian");
+var import_obsidian11 = require("obsidian");
 var DEFAULT_SETTINGS = {
   lang: "zh",
   accent: "en-US",
@@ -2964,7 +5746,17 @@ var DEFAULT_SETTINGS = {
   aiBaseUrl: "https://api.openai.com/v1",
   aiModel: "gpt-4o-mini",
   aiProfiles: {},
-  nativeLanguage: "Chinese"
+  nativeLanguage: "Chinese",
+  lensEnabled: true,
+  glossLength: "normal",
+  glossLanguage: "zh-CN",
+  webSearchProvider: "none",
+  webSearchApiKey: "",
+  webSearchBaseUrl: "",
+  imageGenProvider: "none",
+  imageGenApiKey: "",
+  imageGenBaseUrl: "",
+  imageGenModel: ""
 };
 var VocabStore = class {
   constructor(app, loadRaw, saveRaw) {
@@ -2973,6 +5765,9 @@ var VocabStore = class {
     this.saveRaw = saveRaw;
     this.settings = { ...DEFAULT_SETTINGS };
     this.wordWiseCache = {};
+    this.glosses = {};
+    this.annotations = {};
+    this.briefs = {};
     this.entries = [];
     this.listeners = /* @__PURE__ */ new Set();
   }
@@ -2985,6 +5780,9 @@ var VocabStore = class {
     };
     this.entries = Array.isArray(raw?.vocabulary) ? raw.vocabulary : [];
     this.wordWiseCache = raw?.wordWiseCache ?? {};
+    this.glosses = raw?.glosses ?? {};
+    this.annotations = raw?.annotations ?? {};
+    this.briefs = raw?.briefs ?? {};
   }
   getAIConfig() {
     const s = this.settings;
@@ -3024,9 +5822,64 @@ var VocabStore = class {
     await this.saveRaw({
       settings: this.settings,
       vocabulary: this.entries,
-      wordWiseCache: this.wordWiseCache
+      wordWiseCache: this.wordWiseCache,
+      glosses: this.glosses,
+      annotations: this.annotations,
+      briefs: this.briefs
     });
     this.notify();
+  }
+  getGlosses(articlePath) {
+    return [...this.glosses[articlePath] ?? []];
+  }
+  async upsertGloss(record, silent = false) {
+    const list = [...this.glosses[record.articlePath] ?? []];
+    const idx = list.findIndex((g) => g.id === record.id);
+    if (idx >= 0) list[idx] = record;
+    else list.unshift(record);
+    this.glosses[record.articlePath] = list;
+    if (silent) {
+      await this.saveRaw({
+        settings: this.settings,
+        vocabulary: this.entries,
+        wordWiseCache: this.wordWiseCache,
+        glosses: this.glosses,
+        annotations: this.annotations,
+        briefs: this.briefs
+      });
+    } else {
+      await this.save();
+    }
+  }
+  async deleteGloss(articlePath, id) {
+    const list = (this.glosses[articlePath] ?? []).filter((g) => g.id !== id);
+    if (list.length === 0) delete this.glosses[articlePath];
+    else this.glosses[articlePath] = list;
+    await this.save();
+  }
+  getAnnotations(articlePath) {
+    return [...this.annotations[articlePath] ?? []];
+  }
+  async upsertAnnotation(ann) {
+    const list = [...this.annotations[ann.articlePath] ?? []];
+    const idx = list.findIndex((a) => a.id === ann.id);
+    if (idx >= 0) list[idx] = ann;
+    else list.unshift(ann);
+    this.annotations[ann.articlePath] = list;
+    await this.save();
+  }
+  async deleteAnnotation(articlePath, id) {
+    const list = (this.annotations[articlePath] ?? []).filter((a) => a.id !== id);
+    if (list.length === 0) delete this.annotations[articlePath];
+    else this.annotations[articlePath] = list;
+    await this.save();
+  }
+  getBrief(articlePath) {
+    return this.briefs[articlePath];
+  }
+  async setBrief(brief) {
+    this.briefs[brief.articlePath] = brief;
+    await this.save();
   }
   async setWordWiseForNote(path, items) {
     if (items.length === 0) {
@@ -3129,13 +5982,27 @@ var VocabStore = class {
         changed += 1;
       }
     }
+    if (this.wordWiseCache[oldPath]) {
+      this.wordWiseCache[newPath] = this.wordWiseCache[oldPath];
+      delete this.wordWiseCache[oldPath];
+      changed += 1;
+    }
+    if (this.glosses[oldPath]) {
+      this.glosses[newPath] = this.glosses[oldPath].map((g) => ({ ...g, articlePath: newPath }));
+      delete this.glosses[oldPath];
+      changed += 1;
+    }
+    if (this.annotations[oldPath]) {
+      this.annotations[newPath] = this.annotations[oldPath].map((a) => ({ ...a, articlePath: newPath }));
+      delete this.annotations[oldPath];
+      changed += 1;
+    }
+    if (this.briefs[oldPath]) {
+      this.briefs[newPath] = { ...this.briefs[oldPath], articlePath: newPath };
+      delete this.briefs[oldPath];
+      changed += 1;
+    }
     if (changed) {
-      for (const [path, items] of Object.entries(this.wordWiseCache)) {
-        if (path === oldPath) {
-          this.wordWiseCache[newPath] = items;
-          delete this.wordWiseCache[path];
-        }
-      }
       await this.save();
     }
     return changed;
@@ -3216,7 +6083,7 @@ var VocabStore = class {
    * so they work seamlessly with Dataview, Bases, and Graph View.
    */
   async exportToMarkdownNotes() {
-    const folder = (0, import_obsidian6.normalizePath)(this.settings.exportFolder.trim() || "Vocabulary");
+    const folder = (0, import_obsidian11.normalizePath)(this.settings.exportFolder.trim() || "Vocabulary");
     if (!this.app.vault.getAbstractFileByPath(folder)) {
       await this.app.vault.createFolder(folder);
     }
@@ -3225,17 +6092,17 @@ var VocabStore = class {
       const w = displayWord(entry);
       const safeName = w.replace(/[\\/:*?"<>|]/g, "-").trim();
       if (!safeName) continue;
-      const path = (0, import_obsidian6.normalizePath)(`${folder}/${safeName}.md`);
+      const path = (0, import_obsidian11.normalizePath)(`${folder}/${safeName}.md`);
       const content = renderWordMarkdown(entry);
       const existing = this.app.vault.getAbstractFileByPath(path);
-      if (existing instanceof import_obsidian6.TFile) {
+      if (existing instanceof import_obsidian11.TFile) {
         await this.app.vault.modify(existing, content);
       } else {
         await this.app.vault.create(path, content);
       }
       count += 1;
     }
-    new import_obsidian6.Notice(
+    new import_obsidian11.Notice(
       this.settings.lang === "zh" ? `\u5DF2\u5BFC\u51FA ${count} \u4E2A\u5355\u8BCD\u7B14\u8BB0\u5230 ${folder}/` : `Exported ${count} word notes to ${folder}/`
     );
     return count;
@@ -3283,7 +6150,7 @@ function escapeYaml(s) {
 }
 
 // src/vocabView.ts
-var import_obsidian7 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 
 // src/memoryCurve.ts
 function renderMemoryCurveCard(container, entries, lang, onStartReview) {
@@ -3424,7 +6291,7 @@ function buildCurveSvg(entries, now, t) {
 
 // src/vocabView.ts
 var VIEW_TYPE_VOCAB = "scholia-vocabulary-view";
-var VocabItemView = class extends import_obsidian7.ItemView {
+var VocabItemView = class extends import_obsidian12.ItemView {
   constructor(leaf, store) {
     super(leaf);
     this.store = store;
@@ -3464,14 +6331,14 @@ var VocabItemView = class extends import_obsidian7.ItemView {
   async openSource(source) {
     if (!source.articleId) return;
     const file = this.app.vault.getAbstractFileByPath(source.articleId);
-    if (!(file instanceof import_obsidian7.TFile)) {
-      new import_obsidian7.Notice(`Note not found: ${source.articleId}`);
+    if (!(file instanceof import_obsidian12.TFile)) {
+      new import_obsidian12.Notice(`Note not found: ${source.articleId}`);
       return;
     }
     const leaf = this.app.workspace.getLeaf(false);
     await leaf.openFile(file);
     const lineMatch = /^L(\d+)$/.exec(source.blockId);
-    if (lineMatch && leaf.view instanceof import_obsidian7.MarkdownView) {
+    if (lineMatch && leaf.view instanceof import_obsidian12.MarkdownView) {
       const line = Math.max(0, parseInt(lineMatch[1], 10) - 1);
       leaf.view.editor.setCursor({ line, ch: 0 });
       leaf.view.editor.scrollIntoView(
@@ -3490,11 +6357,11 @@ var VocabItemView = class extends import_obsidian7.ItemView {
       try {
         const text = await file.text();
         const count = await this.store.importJson(text);
-        new import_obsidian7.Notice(
+        new import_obsidian12.Notice(
           this.store.settings.lang === "zh" ? `\u6210\u529F\u5BFC\u5165 ${count} \u4E2A\u5355\u8BCD` : `Imported ${count} words`
         );
       } catch (err) {
-        new import_obsidian7.Notice(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
+        new import_obsidian12.Notice(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     });
     input.click();
@@ -3536,7 +6403,7 @@ var VocabItemView = class extends import_obsidian7.ItemView {
       cls: "sv-btn sv-btn-primary sv-btn-sm"
     });
     const pIcon = practiceBtn.createSpan({ cls: "sv-icon-inline is-sm" });
-    (0, import_obsidian7.setIcon)(pIcon, "headphones");
+    (0, import_obsidian12.setIcon)(pIcon, "headphones");
     practiceBtn.createSpan({ text: t("vocab.practice") });
     practiceBtn.disabled = entries.length === 0;
     practiceBtn.addEventListener("click", () => this.startPractice());
@@ -3648,7 +6515,7 @@ var VocabItemView = class extends import_obsidian7.ItemView {
       cls: "sv-icon-btn",
       attr: { "aria-label": "Speak" }
     });
-    (0, import_obsidian7.setIcon)(speakBtn, "volume-2");
+    (0, import_obsidian12.setIcon)(speakBtn, "volume-2");
     speakBtn.addEventListener("click", () => {
       SoundFX.playTap();
       Speech.say(word, this.store.settings.accent, false);
@@ -3657,7 +6524,7 @@ var VocabItemView = class extends import_obsidian7.ItemView {
       cls: "sv-icon-btn sv-icon-danger",
       attr: { "aria-label": "Delete" }
     });
-    (0, import_obsidian7.setIcon)(delBtn, "x");
+    (0, import_obsidian12.setIcon)(delBtn, "x");
     delBtn.addEventListener("click", async () => {
       await this.store.deleteWord(entry.id);
     });
@@ -3748,7 +6615,7 @@ var VocabItemView = class extends import_obsidian7.ItemView {
 };
 
 // src/main.ts
-var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
+var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
   constructor() {
     super(...arguments);
     this.scanningWordWise = false;
@@ -3761,17 +6628,92 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
     );
     await this.store.load();
     SoundFX.enabled = this.store.settings.soundEnabled;
+    this.glossController = new GlossController(this.app, this.store);
+    this.lensController = new LensController(
+      this.app,
+      this.store,
+      this.glossController,
+      async (path) => {
+        await this.activateGlossMarginView(path);
+      }
+    );
+    this.lensController.attach(
+      (el, type, cb) => this.registerDomEvent(el, type, cb)
+    );
     this.registerView(VIEW_TYPE_VOCAB, (leaf) => new VocabItemView(leaf, this.store));
+    this.registerView(
+      VIEW_TYPE_GLOSS,
+      (leaf) => new GlossMarginView(leaf, this.store, this.glossController)
+    );
     this.registerEvent(
       this.app.vault.on("rename", (file, oldPath) => {
-        if (file instanceof import_obsidian8.TFile) void this.store.renameArticle(oldPath, file.path);
+        if (file instanceof import_obsidian13.TFile) void this.store.renameArticle(oldPath, file.path);
       })
     );
     this.addRibbonIcon("book-open", "Scholia Vocabulary", () => {
       void this.activateVocabView();
     });
+    this.addRibbonIcon("message-square", "Scholia Gloss Margin", () => {
+      void this.activateGlossMarginView();
+    });
     this.addRibbonIcon("sparkles", "Word Wise: Scan current note with AI", () => {
       void this.analyzeCurrentNoteWordWise();
+    });
+    this.addCommand({
+      id: "open-gloss-margin",
+      name: "Open Gloss Margin Sidebar",
+      callback: () => void this.activateGlossMarginView()
+    });
+    this.addCommand({
+      id: "gloss-generate-brief",
+      name: "Gloss: Generate Brief for current note",
+      callback: async () => {
+        const md = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
+        if (!md?.file) return;
+        const view = await this.activateGlossMarginView(md.file.path);
+        view?.triggerBrief();
+      }
+    });
+    this.addCommand({
+      id: "gloss-focus-composer",
+      name: "Gloss: Ask about current note",
+      callback: async () => {
+        const md = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
+        const view = await this.activateGlossMarginView(md?.file?.path);
+        view?.focusComposer();
+      }
+    });
+    this.addCommand({
+      id: "gloss-explain-selection",
+      name: "Gloss: Explain selected text",
+      editorCallback: async (editor, ctx) => {
+        const md = ctx instanceof import_obsidian13.MarkdownView ? ctx : null;
+        const quote = editor.getSelection().trim();
+        if (!md?.file || !quote) return;
+        await this.activateGlossMarginView(md.file.path);
+        await this.glossController.createAndRunGloss({
+          articlePath: md.file.path,
+          action: "explain",
+          quote,
+          line: editor.getCursor("from").line + 1
+        });
+      }
+    });
+    this.addCommand({
+      id: "gloss-analyze-selection",
+      name: "Gloss: Analyze / Simplify selected text",
+      editorCallback: async (editor, ctx) => {
+        const md = ctx instanceof import_obsidian13.MarkdownView ? ctx : null;
+        const quote = editor.getSelection().trim();
+        if (!md?.file || !quote) return;
+        await this.activateGlossMarginView(md.file.path);
+        await this.glossController.createAndRunGloss({
+          articlePath: md.file.path,
+          action: "simplify",
+          quote,
+          line: editor.getCursor("from").line + 1
+        });
+      }
     });
     this.addCommand({
       id: "open-vocabulary-notebook",
@@ -3784,7 +6726,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
       callback: () => {
         const all = this.store.all();
         if (all.length === 0) {
-          new import_obsidian8.Notice(
+          new import_obsidian13.Notice(
             this.store.settings.lang === "zh" ? "\u751F\u8BCD\u672C\u8FD8\u662F\u7A7A\u7684\uFF0C\u5148\u6DFB\u52A0\u51E0\u4E2A\u5355\u8BCD\u5427\u3002" : "Your vocabulary is empty. Add a few words first."
           );
           return;
@@ -3804,7 +6746,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
       id: "save-selected-word",
       name: "Look up & edit selected word",
       editorCallback: (editor, ctx) => {
-        this.openSelectionModal(editor, ctx instanceof import_obsidian8.MarkdownView ? ctx : null);
+        this.openSelectionModal(editor, ctx instanceof import_obsidian13.MarkdownView ? ctx : null);
       }
     });
     this.addCommand({
@@ -3835,9 +6777,34 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
         void this.clearCurrentNoteWordWise();
       }
     });
+    this.registerDomEvent(document, "click", (ev) => {
+      if (ev.defaultPrevented || ev.button !== 0) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+      const rawTarget = ev.target;
+      const wordEl = rawTarget?.closest(
+        "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai"
+      );
+      if (!wordEl) return;
+      const md = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
+      if (!md?.file) return;
+      let word = "";
+      if (wordEl.tagName === "RUBY") {
+        wordEl.childNodes.forEach((n) => {
+          if (n.nodeType === Node.TEXT_NODE) word += n.nodeValue ?? "";
+        });
+        word = word.trim();
+      } else {
+        word = (wordEl.textContent ?? "").trim();
+      }
+      if (!word) word = (wordEl.dataset.svWord ?? "").trim();
+      if (!word) return;
+      const line = md.getMode() === "source" ? md.editor.getCursor("from").line + 1 : void 0;
+      void this.openWordWiseDictionaryGloss(md.file.path, word, line);
+    });
     this.registerEvent(
       this.app.workspace.on("editor-menu", (menu, editor, view) => {
-        const target = this.getEditorWordContext(editor, view instanceof import_obsidian8.MarkdownView ? view : null);
+        const target = this.getEditorWordContext(editor, view instanceof import_obsidian13.MarkdownView ? view : null);
         if (!target || !target.word || target.word.length > 60) return;
         const zh = this.store.settings.lang === "zh";
         menu.addItem((item) => {
@@ -3856,7 +6823,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
       if (!target || !target.word || target.word.length > 60) return;
       ev.preventDefault();
       const zh = this.store.settings.lang === "zh";
-      const menu = new import_obsidian8.Menu();
+      const menu = new import_obsidian13.Menu();
       menu.addItem((item) => {
         item.setTitle(
           zh ? `\u26A1 \u4E00\u952E\u6536\u85CF \u201C${target.word}\u201D` : `\u26A1 Quick save \u201C${target.word}\u201D`
@@ -3928,7 +6895,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
     const zh = this.store.settings.lang === "zh";
     this.store.settings.wordWiseEnabled = !this.store.settings.wordWiseEnabled;
     await this.store.save();
-    new import_obsidian8.Notice(
+    new import_obsidian13.Notice(
       this.store.settings.wordWiseEnabled ? zh ? "Word Wise \u884C\u95F4\u91CA\u4E49\u5DF2\u5F00\u542F" : "Word Wise enabled" : zh ? "Word Wise \u884C\u95F4\u91CA\u4E49\u5DF2\u5173\u95ED" : "Word Wise disabled",
       2e3
     );
@@ -3938,13 +6905,13 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
     const zh = this.store.settings.lang === "zh";
     const file = this.app.workspace.getActiveFile();
     if (!file) {
-      new import_obsidian8.Notice(zh ? "\u8BF7\u5148\u6253\u5F00\u4E00\u7BC7\u7B14\u8BB0\u3002" : "Open a note first.");
+      new import_obsidian13.Notice(zh ? "\u8BF7\u5148\u6253\u5F00\u4E00\u7BC7\u7B14\u8BB0\u3002" : "Open a note first.");
       return;
     }
     const s = this.store.settings;
     const aiConfig = this.store.getAIConfig();
     if (!isAIConfigured(aiConfig)) {
-      new import_obsidian8.Notice(
+      new import_obsidian13.Notice(
         zh ? "AI \u626B\u63CF\u8D85\u7EB2\u8BCD\u9700\u8981\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u914D\u7F6E AI \u6A21\u578B\u4E0E API Key\uFF08\u672C\u5730 Ollama \u65E0\u9700 Key\uFF1B\u751F\u8BCD\u672C\u5185\u7684\u8BCD\u65E0\u9700\u914D\u7F6E\u5DF2\u81EA\u52A8\u663E\u793A\u884C\u95F4\u91CA\u4E49\uFF09\u3002" : "Configure an AI model/API key in settings to scan unfamiliar words (Ollama needs no key; saved words already show Word Wise offline).",
         4500
       );
@@ -3953,7 +6920,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
     this.scanningWordWise = true;
     this.updateScanStatusBar?.();
     const modelLabel = formatAIProviderLabel(aiConfig);
-    const loading = new import_obsidian8.Notice(
+    const loading = new import_obsidian13.Notice(
       zh ? `\u6B63\u5728\u7528 ${modelLabel} \u626B\u63CF \u201C${file.basename}\u201D \u7684\u96BE\u8BCD\u2026` : `Analyzing \u201C${file.basename}\u201D with ${modelLabel}\u2026`,
       0
     );
@@ -3964,14 +6931,14 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
       if (!s.wordWiseEnabled) s.wordWiseEnabled = true;
       await this.store.setWordWiseForNote(file.path, items);
       loading.hide();
-      new import_obsidian8.Notice(
+      new import_obsidian13.Notice(
         zh ? `\u2713 Word Wise (${modelLabel}) \u5DF2\u4E3A\u672C\u6587\u6807\u6CE8 ${items.length} \u4E2A\u8D85\u7EB2\u96BE\u8BCD` : `\u2713 Word Wise (${modelLabel}) annotated ${items.length} words in this note`,
         3200
       );
     } catch (err) {
       loading.hide();
       const msg = err instanceof Error ? err.message : String(err);
-      new import_obsidian8.Notice(zh ? `Word Wise \u626B\u63CF\u5931\u8D25\uFF1A${msg}` : `Word Wise failed: ${msg}`, 4e3);
+      new import_obsidian13.Notice(zh ? `Word Wise \u626B\u63CF\u5931\u8D25\uFF1A${msg}` : `Word Wise failed: ${msg}`, 4e3);
     } finally {
       this.scanningWordWise = false;
       this.updateScanStatusBar?.();
@@ -3982,7 +6949,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
     const file = this.app.workspace.getActiveFile();
     if (!file) return;
     await this.store.setWordWiseForNote(file.path, []);
-    new import_obsidian8.Notice(
+    new import_obsidian13.Notice(
       zh ? "\u5DF2\u6E05\u9664\u672C\u6587\u7684 AI Word Wise \u6807\u6CE8" : "Cleared AI Word Wise annotations for this note",
       2200
     );
@@ -4020,7 +6987,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
       }
     }
     if (!word || word.length > 60) return null;
-    const mdView = this.app.workspace.getActiveViewOfType(import_obsidian8.MarkdownView);
+    const mdView = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
     const file = mdView?.file ?? this.app.workspace.getActiveFile();
     const paragraphText = blockEl ? extractCleanBlockText(blockEl) : "";
     return {
@@ -4033,7 +7000,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
   }
   async quickSaveActiveWord() {
     const zh = this.store.settings.lang === "zh";
-    const mdView = this.app.workspace.getActiveViewOfType(import_obsidian8.MarkdownView);
+    const mdView = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
     let target = null;
     if (mdView && mdView.getMode() === "source") {
       target = this.getEditorWordContext(mdView.editor, mdView);
@@ -4041,7 +7008,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
       target = this.getReadingViewWordContext();
     }
     if (!target) {
-      new import_obsidian8.Notice(
+      new import_obsidian13.Notice(
         zh ? "\u8BF7\u628A\u5149\u6807\u653E\u5728\u82F1\u6587\u5355\u8BCD\u4E0A\uFF0C\u6216\u5148\u9009\u4E2D\u4E00\u4E2A\u5355\u8BCD\u3002" : "Place your cursor on a word or select a word first."
       );
       return;
@@ -4056,7 +7023,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
     const hasRichDef = Boolean(
       existing && existing.definition.english && (existing.definition.native || !aiReady)
     );
-    const loading = hasRichDef ? null : new import_obsidian8.Notice(
+    const loading = hasRichDef ? null : new import_obsidian13.Notice(
       zh ? `\u6B63\u5728\u6536\u85CF \u201C${target.word}\u201D\u2026` : `Saving \u201C${target.word}\u201D\u2026`,
       0
     );
@@ -4080,17 +7047,17 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
       const preview = entry.definition.native || entry.definition.english;
       const summary = preview ? ` \u2014 ${preview.length > 48 ? `${preview.slice(0, 48)}\u2026` : preview}` : "";
       if (existed && !addedSource) {
-        new import_obsidian8.Notice(
+        new import_obsidian13.Notice(
           zh ? `\u2713 \u201C${entry.definition.word || target.word}\u201D \u5DF2\u5728\u751F\u8BCD\u672C\u4E2D` : `\u2713 \u201C${entry.definition.word || target.word}\u201D is already in your vocabulary`,
           2800
         );
       } else if (existed && addedSource) {
-        new import_obsidian8.Notice(
+        new import_obsidian13.Notice(
           zh ? `\u2713 \u5DF2\u4E3A \u201C${entry.definition.word || target.word}\u201D \u8865\u5145\u65B0\u8BED\u5883` : `\u2713 Added new context to \u201C${entry.definition.word || target.word}\u201D`,
           3e3
         );
       } else {
-        new import_obsidian8.Notice(
+        new import_obsidian13.Notice(
           zh ? `\u2713 \u5DF2\u6536\u85CF \u201C${entry.definition.word || target.word}\u201D${summary}` : `\u2713 Saved \u201C${entry.definition.word || target.word}\u201D${summary}`,
           3500
         );
@@ -4098,7 +7065,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
     } catch (err) {
       loading?.hide();
       const msg = err instanceof Error ? err.message : String(err);
-      new import_obsidian8.Notice(zh ? `\u6536\u85CF\u5931\u8D25\uFF1A${msg}` : `Save failed: ${msg}`, 4e3);
+      new import_obsidian13.Notice(zh ? `\u6536\u85CF\u5931\u8D25\uFF1A${msg}` : `Save failed: ${msg}`, 4e3);
     }
   }
   openSelectionModal(editor, view) {
@@ -4113,6 +7080,9 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
       autoLookup: Boolean(selected && isAIConfigured(this.store.getAIConfig()))
     }).open();
   }
+  async onunload() {
+    this.lensController?.destroy();
+  }
   async activateVocabView() {
     const { workspace } = this.app;
     let leaf = workspace.getLeavesOfType(VIEW_TYPE_VOCAB)[0] ?? null;
@@ -4121,6 +7091,47 @@ var ScholiaVocabularyPlugin = class extends import_obsidian8.Plugin {
       await leaf.setViewState({ type: VIEW_TYPE_VOCAB, active: true });
     }
     workspace.revealLeaf(leaf);
+  }
+  async activateGlossMarginView(targetPath) {
+    const { workspace } = this.app;
+    let leaf = workspace.getLeavesOfType(VIEW_TYPE_GLOSS)[0] ?? null;
+    if (!leaf) {
+      leaf = workspace.getRightLeaf(false) ?? workspace.getLeaf("split");
+      await leaf.setViewState({ type: VIEW_TYPE_GLOSS, active: true });
+    }
+    workspace.revealLeaf(leaf);
+    if (leaf.view instanceof GlossMarginView) {
+      if (targetPath) leaf.view.setTargetPath(targetPath);
+      return leaf.view;
+    }
+    return null;
+  }
+  async openWordWiseDictionaryGloss(articlePath, word, line) {
+    await this.activateGlossMarginView(articlePath);
+    const key = word.trim().toLowerCase();
+    const existing = this.store.getGlosses(articlePath).find(
+      (g) => g.action === "define" && (g.quote?.trim().toLowerCase() === key || g.definition?.word.trim().toLowerCase() === key)
+    );
+    if (existing) {
+      for (const g of this.store.getGlosses(articlePath)) {
+        if (g.id !== existing.id && !g.collapsed) {
+          g.collapsed = true;
+          await this.store.upsertGloss(g, true);
+        }
+      }
+      if (existing.collapsed) {
+        existing.collapsed = false;
+        await this.store.upsertGloss(existing, true);
+      }
+      this.glossController.setActiveId(existing.id);
+      return;
+    }
+    await this.glossController.createAndRunGloss({
+      articlePath,
+      action: "define",
+      quote: word,
+      line
+    });
   }
 };
 function extractCleanBlockText(el) {

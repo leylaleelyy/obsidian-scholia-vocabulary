@@ -7,9 +7,16 @@ import {
   testAIConnection,
 } from "./ai";
 import { SoundFX } from "./audio";
+import { GlossLanguage, GlossLength } from "./glossModel";
 import { UILang } from "./i18n";
 import { Accent, DefinitionDisplay } from "./model";
-import { VocabStore, WordWiseLang, WordWiseLevel } from "./store";
+import {
+  ImageGenProvider,
+  VocabStore,
+  WebSearchProvider,
+  WordWiseLang,
+  WordWiseLevel,
+} from "./store";
 
 const CUSTOM_MODEL_VALUE = "__custom__";
 
@@ -355,5 +362,173 @@ export class ScholiaSettingTab extends PluginSettingTab {
             await this.store.save();
           })
       );
+
+    // ---- Gloss & Margin Lens ----
+    new Setting(containerEl)
+      .setName(zh ? "Gloss 边注与浮动工具栏" : "Gloss Margin & Lens")
+      .setHeading();
+
+    new Setting(containerEl)
+      .setName(zh ? "启用选区浮动工具栏 (Lens)" : "Enable floating selection Lens")
+      .setDesc(
+        zh
+          ? "在笔记中选中文本时弹出 Gloss 工具栏（解释、语境词典、精析、高亮、批注）。"
+          : "Show the floating Gloss toolbar when selecting text in notes."
+      )
+      .addToggle((tg) =>
+        tg.setValue(s.lensEnabled).onChange(async (v) => {
+          s.lensEnabled = v;
+          await this.store.save();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName(zh ? "Gloss 默认回答篇幅" : "Default Gloss length")
+      .addDropdown((d) =>
+        d
+          .addOption("short", zh ? "简短 (<50 词)" : "Short (<50 words)")
+          .addOption("normal", zh ? "适中 (<90 词)" : "Normal (<90 words)")
+          .addOption("long", zh ? "详尽 (~180 词)" : "Long (~180 words)")
+          .setValue(s.glossLength)
+          .onChange(async (v) => {
+            s.glossLength = v as GlossLength;
+            await this.store.save();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName(zh ? "Gloss 回答语言" : "Gloss response language")
+      .addDropdown((d) =>
+        d
+          .addOption("zh-CN", "简体中文")
+          .addOption("en", "English")
+          .addOption("auto", zh ? "自动（默认中文）" : "Auto")
+          .setValue(s.glossLanguage)
+          .onChange(async (v) => {
+            s.glossLanguage = v as GlossLanguage;
+            await this.store.save();
+          })
+      );
+
+    // ---- Web Search API ----
+    new Setting(containerEl)
+      .setName(zh ? "联网搜索 API（用于 Check 核查与提问）" : "Web Search API (Fact-check & Ask)")
+      .setHeading();
+
+    new Setting(containerEl)
+      .setName(zh ? "搜索服务商" : "Web search provider")
+      .addDropdown((d) =>
+        d
+          .addOption("none", zh ? "未启用" : "Disabled")
+          .addOption("tavily", "Tavily")
+          .addOption("exa", "Exa")
+          .addOption("serper", "Serper (Google)")
+          .addOption("custom", zh ? "自定义 JSON 接口" : "Custom JSON endpoint")
+          .setValue(s.webSearchProvider)
+          .onChange(async (v) => {
+            s.webSearchProvider = v as WebSearchProvider;
+            await this.store.save();
+            this.display();
+          })
+      );
+
+    if (s.webSearchProvider !== "none") {
+      new Setting(containerEl)
+        .setName("Web Search API Key")
+        .addText((tx) => {
+          tx.inputEl.type = "password";
+          tx
+            .setPlaceholder("tvly-... / exa-... / ...")
+            .setValue(s.webSearchApiKey)
+            .onChange(async (v) => {
+              s.webSearchApiKey = v.trim();
+              await this.store.save();
+            });
+        });
+
+      new Setting(containerEl)
+        .setName(zh ? "搜索接口地址（可选）" : "Web Search Base URL (optional)")
+        .setDesc(
+          zh
+            ? "留空则使用该服务商默认地址；选择自定义接口时必填。"
+            : "Leave blank for provider default; required for custom endpoints."
+        )
+        .addText((tx) =>
+          tx
+            .setPlaceholder("https://api.tavily.com/search")
+            .setValue(s.webSearchBaseUrl)
+            .onChange(async (v) => {
+              s.webSearchBaseUrl = v.trim();
+              await this.store.save();
+            })
+        );
+    }
+
+    // ---- Image Generation API ----
+    new Setting(containerEl)
+      .setName(zh ? "AI 生图 API（用于 Illustrate 配图解释）" : "Image Generation API (Illustrate)")
+      .setHeading();
+
+    new Setting(containerEl)
+      .setName(zh ? "生图服务商" : "Image generation provider")
+      .addDropdown((d) =>
+        d
+          .addOption("none", zh ? "未启用" : "Disabled")
+          .addOption("openai", "OpenAI Images (DALL·E / gpt-image)")
+          .addOption("siliconflow", "SiliconFlow / 硅基流动 (Kolors / FLUX)")
+          .addOption("gemini", "Google Gemini Imagen")
+          .addOption("custom", zh ? "自定义 OpenAI 兼容 /images/generations" : "Custom /images/generations")
+          .setValue(s.imageGenProvider)
+          .onChange(async (v) => {
+            s.imageGenProvider = v as ImageGenProvider;
+            await this.store.save();
+            this.display();
+          })
+      );
+
+    if (s.imageGenProvider !== "none") {
+      new Setting(containerEl)
+        .setName("Image API Key")
+        .addText((tx) => {
+          tx.inputEl.type = "password";
+          tx
+            .setPlaceholder("sk-... / AIza...")
+            .setValue(s.imageGenApiKey)
+            .onChange(async (v) => {
+              s.imageGenApiKey = v.trim();
+              await this.store.save();
+            });
+        });
+
+      new Setting(containerEl)
+        .setName(zh ? "生图模型名（可选）" : "Image model (optional)")
+        .addText((tx) =>
+          tx
+            .setPlaceholder(
+              s.imageGenProvider === "siliconflow"
+                ? "Kwai-Kolors/Kolors"
+                : s.imageGenProvider === "gemini"
+                ? "imagen-3.0-generate-002"
+                : "dall-e-3"
+            )
+            .setValue(s.imageGenModel)
+            .onChange(async (v) => {
+              s.imageGenModel = v.trim();
+              await this.store.save();
+            })
+        );
+
+      new Setting(containerEl)
+        .setName(zh ? "生图接口地址（可选）" : "Image Base URL (optional)")
+        .addText((tx) =>
+          tx
+            .setPlaceholder("https://api.openai.com/v1")
+            .setValue(s.imageGenBaseUrl)
+            .onChange(async (v) => {
+              s.imageGenBaseUrl = v.trim();
+              await this.store.save();
+            })
+        );
+    }
   }
 }

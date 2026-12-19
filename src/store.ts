@@ -1,5 +1,12 @@
 import { App, normalizePath, Notice, TFile } from "obsidian";
 import { AIConfig, AIProvider, AIProviderProfile, getAIProviderPreset } from "./ai";
+import {
+  ArticleBrief,
+  GlossLanguage,
+  GlossLength,
+  GlossRecord,
+  NoteAnnotation,
+} from "./glossModel";
 import { UILang } from "./i18n";
 import {
   Accent,
@@ -17,6 +24,8 @@ import {
 
 export type WordWiseLevel = "A2" | "B1" | "B2" | "C1";
 export type WordWiseLang = "auto" | "native" | "english";
+export type WebSearchProvider = "none" | "tavily" | "exa" | "serper" | "custom";
+export type ImageGenProvider = "none" | "openai" | "gemini" | "siliconflow" | "custom";
 
 export interface WordWiseItem {
   word: string;
@@ -40,6 +49,19 @@ export interface PluginSettings {
   aiModel: string;
   aiProfiles?: Partial<Record<AIProvider, AIProviderProfile>>;
   nativeLanguage: string;
+  // Gloss & Margin settings
+  lensEnabled: boolean;
+  glossLength: GlossLength;
+  glossLanguage: GlossLanguage;
+  // Configurable Web Search (for Check / Ask)
+  webSearchProvider: WebSearchProvider;
+  webSearchApiKey: string;
+  webSearchBaseUrl: string;
+  // Configurable Image Generation (for Illustrate / Ask)
+  imageGenProvider: ImageGenProvider;
+  imageGenApiKey: string;
+  imageGenBaseUrl: string;
+  imageGenModel: string;
 }
 
 export const DEFAULT_SETTINGS: PluginSettings = {
@@ -58,12 +80,25 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   aiModel: "gpt-4o-mini",
   aiProfiles: {},
   nativeLanguage: "Chinese",
+  lensEnabled: true,
+  glossLength: "normal",
+  glossLanguage: "zh-CN",
+  webSearchProvider: "none",
+  webSearchApiKey: "",
+  webSearchBaseUrl: "",
+  imageGenProvider: "none",
+  imageGenApiKey: "",
+  imageGenBaseUrl: "",
+  imageGenModel: "",
 };
 
 export interface PersistedData {
   settings: PluginSettings;
   vocabulary: VocabularyEntry[];
   wordWiseCache?: Record<string, WordWiseItem[]>;
+  glosses?: Record<string, GlossRecord[]>;
+  annotations?: Record<string, NoteAnnotation[]>;
+  briefs?: Record<string, ArticleBrief>;
 }
 
 type Listener = () => void;
@@ -71,6 +106,9 @@ type Listener = () => void;
 export class VocabStore {
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
   wordWiseCache: Record<string, WordWiseItem[]> = {};
+  glosses: Record<string, GlossRecord[]> = {};
+  annotations: Record<string, NoteAnnotation[]> = {};
+  briefs: Record<string, ArticleBrief> = {};
   private entries: VocabularyEntry[] = [];
   private listeners = new Set<Listener>();
 
@@ -89,6 +127,9 @@ export class VocabStore {
     };
     this.entries = Array.isArray(raw?.vocabulary) ? raw.vocabulary : [];
     this.wordWiseCache = raw?.wordWiseCache ?? {};
+    this.glosses = raw?.glosses ?? {};
+    this.annotations = raw?.annotations ?? {};
+    this.briefs = raw?.briefs ?? {};
   }
 
   getAIConfig(): AIConfig {
@@ -134,8 +175,71 @@ export class VocabStore {
       settings: this.settings,
       vocabulary: this.entries,
       wordWiseCache: this.wordWiseCache,
+      glosses: this.glosses,
+      annotations: this.annotations,
+      briefs: this.briefs,
     });
     this.notify();
+  }
+
+  getGlosses(articlePath: string): GlossRecord[] {
+    return [...(this.glosses[articlePath] ?? [])];
+  }
+
+  async upsertGloss(record: GlossRecord, silent = false): Promise<void> {
+    const list = [...(this.glosses[record.articlePath] ?? [])];
+    const idx = list.findIndex((g) => g.id === record.id);
+    if (idx >= 0) list[idx] = record;
+    else list.unshift(record);
+    this.glosses[record.articlePath] = list;
+    if (silent) {
+      await this.saveRaw({
+        settings: this.settings,
+        vocabulary: this.entries,
+        wordWiseCache: this.wordWiseCache,
+        glosses: this.glosses,
+        annotations: this.annotations,
+        briefs: this.briefs,
+      });
+    } else {
+      await this.save();
+    }
+  }
+
+  async deleteGloss(articlePath: string, id: string): Promise<void> {
+    const list = (this.glosses[articlePath] ?? []).filter((g) => g.id !== id);
+    if (list.length === 0) delete this.glosses[articlePath];
+    else this.glosses[articlePath] = list;
+    await this.save();
+  }
+
+  getAnnotations(articlePath: string): NoteAnnotation[] {
+    return [...(this.annotations[articlePath] ?? [])];
+  }
+
+  async upsertAnnotation(ann: NoteAnnotation): Promise<void> {
+    const list = [...(this.annotations[ann.articlePath] ?? [])];
+    const idx = list.findIndex((a) => a.id === ann.id);
+    if (idx >= 0) list[idx] = ann;
+    else list.unshift(ann);
+    this.annotations[ann.articlePath] = list;
+    await this.save();
+  }
+
+  async deleteAnnotation(articlePath: string, id: string): Promise<void> {
+    const list = (this.annotations[articlePath] ?? []).filter((a) => a.id !== id);
+    if (list.length === 0) delete this.annotations[articlePath];
+    else this.annotations[articlePath] = list;
+    await this.save();
+  }
+
+  getBrief(articlePath: string): ArticleBrief | undefined {
+    return this.briefs[articlePath];
+  }
+
+  async setBrief(brief: ArticleBrief): Promise<void> {
+    this.briefs[brief.articlePath] = brief;
+    await this.save();
   }
 
   async setWordWiseForNote(path: string, items: WordWiseItem[]): Promise<void> {
@@ -263,13 +367,27 @@ export class VocabStore {
         changed += 1;
       }
     }
+    if (this.wordWiseCache[oldPath]) {
+      this.wordWiseCache[newPath] = this.wordWiseCache[oldPath];
+      delete this.wordWiseCache[oldPath];
+      changed += 1;
+    }
+    if (this.glosses[oldPath]) {
+      this.glosses[newPath] = this.glosses[oldPath].map((g) => ({ ...g, articlePath: newPath }));
+      delete this.glosses[oldPath];
+      changed += 1;
+    }
+    if (this.annotations[oldPath]) {
+      this.annotations[newPath] = this.annotations[oldPath].map((a) => ({ ...a, articlePath: newPath }));
+      delete this.annotations[oldPath];
+      changed += 1;
+    }
+    if (this.briefs[oldPath]) {
+      this.briefs[newPath] = { ...this.briefs[oldPath], articlePath: newPath };
+      delete this.briefs[oldPath];
+      changed += 1;
+    }
     if (changed) {
-      for (const [path, items] of Object.entries(this.wordWiseCache)) {
-        if (path === oldPath) {
-          this.wordWiseCache[newPath] = items;
-          delete this.wordWiseCache[path];
-        }
-      }
       await this.save();
     }
     return changed;

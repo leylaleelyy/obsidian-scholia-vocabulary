@@ -7,11 +7,15 @@ import {
   lookupBestDefinition,
 } from "./ai";
 import { SoundFX } from "./audio";
+import { GlossController } from "./glossController";
+import { GlossAction } from "./glossModel";
+import { GlossMarginView, VIEW_TYPE_GLOSS } from "./glossView";
 import {
   createEditorHighlightExtension,
   highlightReadingContainer,
   refreshAllReadingViews,
 } from "./highlighter";
+import { LensController } from "./lens";
 import { pickForPractice } from "./model";
 import { PracticeModal } from "./practiceModal";
 import { ScholiaSettingTab } from "./settings";
@@ -20,6 +24,8 @@ import { VIEW_TYPE_VOCAB, VocabItemView } from "./vocabView";
 
 export default class ScholiaVocabularyPlugin extends Plugin {
   store!: VocabStore;
+  glossController!: GlossController;
+  private lensController!: LensController;
   private scanningWordWise = false;
   private updateScanStatusBar?: () => void;
 
@@ -32,7 +38,24 @@ export default class ScholiaVocabularyPlugin extends Plugin {
     await this.store.load();
     SoundFX.enabled = this.store.settings.soundEnabled;
 
+    this.glossController = new GlossController(this.app, this.store);
+    this.lensController = new LensController(
+      this.app,
+      this.store,
+      this.glossController,
+      async (path) => {
+        await this.activateGlossMarginView(path);
+      }
+    );
+    this.lensController.attach((el, type, cb) =>
+      this.registerDomEvent(el as Document, type as keyof DocumentEventMap, cb as EventListener)
+    );
+
     this.registerView(VIEW_TYPE_VOCAB, (leaf) => new VocabItemView(leaf, this.store));
+    this.registerView(
+      VIEW_TYPE_GLOSS,
+      (leaf) => new GlossMarginView(leaf, this.store, this.glossController)
+    );
 
     // Keep "where I saw this word" links working when notes are renamed or moved.
     this.registerEvent(
@@ -45,11 +68,75 @@ export default class ScholiaVocabularyPlugin extends Plugin {
     this.addRibbonIcon("book-open", "Scholia Vocabulary", () => {
       void this.activateVocabView();
     });
+    this.addRibbonIcon("message-square", "Scholia Gloss Margin", () => {
+      void this.activateGlossMarginView();
+    });
     this.addRibbonIcon("sparkles", "Word Wise: Scan current note with AI", () => {
       void this.analyzeCurrentNoteWordWise();
     });
 
     // Commands
+    this.addCommand({
+      id: "open-gloss-margin",
+      name: "Open Gloss Margin Sidebar",
+      callback: () => void this.activateGlossMarginView(),
+    });
+
+    this.addCommand({
+      id: "gloss-generate-brief",
+      name: "Gloss: Generate Brief for current note",
+      callback: async () => {
+        const md = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!md?.file) return;
+        const view = await this.activateGlossMarginView(md.file.path);
+        view?.triggerBrief();
+      },
+    });
+
+    this.addCommand({
+      id: "gloss-focus-composer",
+      name: "Gloss: Ask about current note",
+      callback: async () => {
+        const md = this.app.workspace.getActiveViewOfType(MarkdownView);
+        const view = await this.activateGlossMarginView(md?.file?.path);
+        view?.focusComposer();
+      },
+    });
+
+    this.addCommand({
+      id: "gloss-explain-selection",
+      name: "Gloss: Explain selected text",
+      editorCallback: async (editor, ctx) => {
+        const md = ctx instanceof MarkdownView ? ctx : null;
+        const quote = editor.getSelection().trim();
+        if (!md?.file || !quote) return;
+        await this.activateGlossMarginView(md.file.path);
+        await this.glossController.createAndRunGloss({
+          articlePath: md.file.path,
+          action: "explain",
+          quote,
+          line: editor.getCursor("from").line + 1,
+        });
+      },
+    });
+
+    this.addCommand({
+      id: "gloss-analyze-selection",
+      name: "Gloss: Analyze / Simplify selected text",
+      editorCallback: async (editor, ctx) => {
+        const md = ctx instanceof MarkdownView ? ctx : null;
+        const quote = editor.getSelection().trim();
+        if (!md?.file || !quote) return;
+        await this.activateGlossMarginView(md.file.path);
+        await this.glossController.createAndRunGloss({
+          articlePath: md.file.path,
+          action: "simplify",
+          quote,
+          line: editor.getCursor("from").line + 1,
+        });
+      },
+    });
+
     this.addCommand({
       id: "open-vocabulary-notebook",
       name: "Open Vocabulary Notebook",
@@ -120,6 +207,38 @@ export default class ScholiaVocabularyPlugin extends Plugin {
       callback: () => {
         void this.clearCurrentNoteWordWise();
       },
+    });
+
+    // Single-click on any Word Wise / highlighted word -> open or reuse a Dictionary GlossCard
+    this.registerDomEvent(document, "click", (ev: MouseEvent) => {
+      if (ev.defaultPrevented || ev.button !== 0) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+
+      const rawTarget = ev.target as HTMLElement | null;
+      const wordEl = rawTarget?.closest<HTMLElement>(
+        "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai"
+      );
+      if (!wordEl) return;
+
+      const md = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (!md?.file) return;
+
+      let word = "";
+      if (wordEl.tagName === "RUBY") {
+        wordEl.childNodes.forEach((n) => {
+          if (n.nodeType === Node.TEXT_NODE) word += n.nodeValue ?? "";
+        });
+        word = word.trim();
+      } else {
+        word = (wordEl.textContent ?? "").trim();
+      }
+      if (!word) word = (wordEl.dataset.svWord ?? "").trim();
+      if (!word) return;
+
+      const line =
+        md.getMode() === "source" ? md.editor.getCursor("from").line + 1 : undefined;
+      void this.openWordWiseDictionaryGloss(md.file.path, word, line);
     });
 
     // Editor context menu (right-click selected word or word under cursor)
@@ -515,6 +634,10 @@ export default class ScholiaVocabularyPlugin extends Plugin {
     }).open();
   }
 
+  async onunload(): Promise<void> {
+    this.lensController?.destroy();
+  }
+
   async activateVocabView(): Promise<void> {
     const { workspace } = this.app;
     let leaf: WorkspaceLeaf | null = workspace.getLeavesOfType(VIEW_TYPE_VOCAB)[0] ?? null;
@@ -523,6 +646,60 @@ export default class ScholiaVocabularyPlugin extends Plugin {
       await leaf.setViewState({ type: VIEW_TYPE_VOCAB, active: true });
     }
     workspace.revealLeaf(leaf);
+  }
+
+  async activateGlossMarginView(targetPath?: string): Promise<GlossMarginView | null> {
+    const { workspace } = this.app;
+    let leaf: WorkspaceLeaf | null = workspace.getLeavesOfType(VIEW_TYPE_GLOSS)[0] ?? null;
+    if (!leaf) {
+      leaf = workspace.getRightLeaf(false) ?? workspace.getLeaf("split");
+      await leaf.setViewState({ type: VIEW_TYPE_GLOSS, active: true });
+    }
+    workspace.revealLeaf(leaf);
+    if (leaf.view instanceof GlossMarginView) {
+      if (targetPath) leaf.view.setTargetPath(targetPath);
+      return leaf.view;
+    }
+    return null;
+  }
+
+  private async openWordWiseDictionaryGloss(
+    articlePath: string,
+    word: string,
+    line?: number
+  ): Promise<void> {
+    await this.activateGlossMarginView(articlePath);
+    const key = word.trim().toLowerCase();
+    const existing = this.store
+      .getGlosses(articlePath)
+      .find(
+        (g) =>
+          g.action === "define" &&
+          (g.quote?.trim().toLowerCase() === key ||
+            g.definition?.word.trim().toLowerCase() === key)
+      );
+
+    if (existing) {
+      for (const g of this.store.getGlosses(articlePath)) {
+        if (g.id !== existing.id && !g.collapsed) {
+          g.collapsed = true;
+          await this.store.upsertGloss(g, true);
+        }
+      }
+      if (existing.collapsed) {
+        existing.collapsed = false;
+        await this.store.upsertGloss(existing, true);
+      }
+      this.glossController.setActiveId(existing.id);
+      return;
+    }
+
+    await this.glossController.createAndRunGloss({
+      articlePath,
+      action: "define",
+      quote: word,
+      line,
+    });
   }
 }
 
