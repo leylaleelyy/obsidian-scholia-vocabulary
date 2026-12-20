@@ -177,7 +177,8 @@ export function createEditorHighlightExtension(store: VocabStore) {
         const notePath = view.state.field(editorInfoField, false)?.file?.path ?? "";
         const { regex, byKey } = getMatcher(notePath);
         const annotations = notePath ? store.getAnnotations(notePath) : [];
-        if (!regex && annotations.length === 0) return Decoration.none;
+        const glosses = notePath ? store.getGlosses(notePath) : [];
+        if (!regex && annotations.length === 0 && glosses.length === 0) return Decoration.none;
 
         const doc = view.state.doc;
 
@@ -250,6 +251,30 @@ export function createEditorHighlightExtension(store: VocabStore) {
                     : zh
                     ? "Scholia 批注（点击查看）"
                     : "Scholia annotation (click to view)",
+                },
+              });
+              idx += q.length;
+            }
+          }
+
+          for (const g of glosses) {
+            const q = g.quote?.trim() ?? "";
+            if (q.length < 2) continue;
+            let idx = 0;
+            while ((idx = slice.indexOf(q, idx)) !== -1) {
+              const absFrom = startPos + idx;
+              const absTo = absFrom + q.length;
+              spans.push({
+                from: absFrom,
+                to: absTo,
+                cls: "sv-gloss-hl",
+                attrs: {
+                  "data-sv-gloss-id": g.id,
+                  title: g.question?.trim()
+                    ? g.question.trim()
+                    : zh
+                    ? "Scholia AI 卡片（点击查看）"
+                    : "Scholia Gloss card (click to view)",
                 },
               });
               idx += q.length;
@@ -370,6 +395,72 @@ export function highlightReadingContainer(
     }
   }
 
+  // 1b. Underline Scholia Gloss card quotes (matching gloss-cn .m-hl)
+  const glosses = notePath ? store.getGlosses(notePath) : [];
+  if (glosses.length > 0) {
+    const validGlosses = glosses.filter((g) => (g.quote?.trim().length ?? 0) >= 2);
+    if (validGlosses.length > 0) {
+      const gWalker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          const parent = node.parentElement;
+          if (!parent) return NodeFilter.FILTER_REJECT;
+          if (parent.closest(".sv-gloss-hl, .frontmatter, .metadata-container, code, pre")) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          if (SKIP_TAGS.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
+          return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        },
+      });
+      const gNodes: Text[] = [];
+      let curG: Node | null;
+      while ((curG = gWalker.nextNode())) {
+        gNodes.push(curG as Text);
+      }
+
+      for (const node of gNodes) {
+        const text = node.nodeValue ?? "";
+        const hits: Array<{ start: number; end: number; g: (typeof validGlosses)[number] }> = [];
+        for (const g of validGlosses) {
+          const q = g.quote!.trim();
+          let idx = 0;
+          while ((idx = text.indexOf(q, idx)) !== -1) {
+            hits.push({ start: idx, end: idx + q.length, g });
+            idx += q.length;
+          }
+        }
+        if (hits.length === 0) continue;
+        hits.sort((a, b) => a.start - b.start || b.end - a.end);
+
+        const frag = document.createDocumentFragment();
+        let cursor = 0;
+        for (const h of hits) {
+          if (h.start < cursor) continue;
+          if (h.start > cursor) {
+            frag.appendChild(document.createTextNode(text.slice(cursor, h.start)));
+          }
+          const span = document.createElement("span");
+          span.className = "sv-gloss-hl";
+          span.setAttribute("data-sv-gloss-id", h.g.id);
+          span.setAttribute(
+            "title",
+            h.g.question?.trim()
+              ? h.g.question.trim()
+              : zh
+              ? "Scholia AI 卡片（点击查看）"
+              : "Scholia Gloss card (click to view)"
+          );
+          span.textContent = text.slice(h.start, h.end);
+          frag.appendChild(span);
+          cursor = h.end;
+        }
+        if (cursor < text.length) {
+          frag.appendChild(document.createTextNode(text.slice(cursor)));
+        }
+        node.parentNode?.replaceChild(frag, node);
+      }
+    }
+  }
+
   // 2. Highlight saved vocabulary + Word Wise
   const { regex, byKey } = buildMatcher(store, notePath);
   if (!regex) return;
@@ -459,9 +550,9 @@ export function refreshAllReadingViews(app: App, store: VocabStore): void {
     const previewEl = view.previewMode?.containerEl;
     if (!previewEl) continue;
 
-    // Unwrap existing highlights, annotations, and ruby glosses cleanly
+    // Unwrap existing highlights, annotations, gloss underlines, and ruby glosses cleanly
     const existing = previewEl.querySelectorAll(
-      "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai, span.sv-ann-hl"
+      "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai, span.sv-ann-hl, span.sv-gloss-hl"
     );
     const parents = new Set<Node>();
     existing.forEach((el) => {

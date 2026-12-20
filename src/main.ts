@@ -247,10 +247,35 @@ export default class ScholiaVocabularyPlugin extends Plugin {
       const annEl = rawTarget?.closest<HTMLElement>("span.sv-ann-hl");
       const annId = annEl?.dataset.svAnnId;
       if (annId) {
+        document.querySelectorAll(".sv-ann-hl.is-active, .sv-gloss-hl.is-active").forEach((el) => el.removeClass("is-active"));
+        annEl.addClass("is-active");
         void (async () => {
           const view = await this.activateGlossMarginView(md.file!.path);
           this.glossController.setActiveId(annId);
           view?.scrollToCard(annId);
+        })();
+        return;
+      }
+
+      const glossEl = rawTarget?.closest<HTMLElement>("span.sv-gloss-hl");
+      const glossId = glossEl?.dataset.svGlossId;
+      if (glossId) {
+        document.querySelectorAll(".sv-ann-hl.is-active, .sv-gloss-hl.is-active").forEach((el) => el.removeClass("is-active"));
+        glossEl.addClass("is-active");
+        void (async () => {
+          const list = this.store.getGlosses(md.file!.path);
+          for (const g of list) {
+            if (g.id !== glossId && !g.collapsed) {
+              g.collapsed = true;
+              await this.store.upsertGloss(g, true);
+            } else if (g.id === glossId && g.collapsed) {
+              g.collapsed = false;
+              await this.store.upsertGloss(g, true);
+            }
+          }
+          const view = await this.activateGlossMarginView(md.file!.path);
+          this.glossController.setActiveId(glossId);
+          view?.scrollToCard(glossId);
         })();
       }
     });

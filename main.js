@@ -4126,7 +4126,8 @@ function createEditorHighlightExtension(store) {
         const notePath = view.state.field(import_obsidian7.editorInfoField, false)?.file?.path ?? "";
         const { regex, byKey } = getMatcher(notePath);
         const annotations = notePath ? store.getAnnotations(notePath) : [];
-        if (!regex && annotations.length === 0) return import_view.Decoration.none;
+        const glosses = notePath ? store.getGlosses(notePath) : [];
+        if (!regex && annotations.length === 0 && glosses.length === 0) return import_view.Decoration.none;
         const doc = view.state.doc;
         let frontmatterEnd = 0;
         if (doc.lines >= 2 && doc.line(1).text.trim() === "---") {
@@ -4178,6 +4179,25 @@ function createEditorHighlightExtension(store) {
                 attrs: {
                   "data-sv-ann-id": ann.id,
                   title: ann.note?.trim() ? ann.note.trim() : zh ? "Scholia \u6279\u6CE8\uFF08\u70B9\u51FB\u67E5\u770B\uFF09" : "Scholia annotation (click to view)"
+                }
+              });
+              idx += q.length;
+            }
+          }
+          for (const g of glosses) {
+            const q = g.quote?.trim() ?? "";
+            if (q.length < 2) continue;
+            let idx = 0;
+            while ((idx = slice.indexOf(q, idx)) !== -1) {
+              const absFrom = startPos + idx;
+              const absTo = absFrom + q.length;
+              spans.push({
+                from: absFrom,
+                to: absTo,
+                cls: "sv-gloss-hl",
+                attrs: {
+                  "data-sv-gloss-id": g.id,
+                  title: g.question?.trim() ? g.question.trim() : zh ? "Scholia AI \u5361\u7247\uFF08\u70B9\u51FB\u67E5\u770B\uFF09" : "Scholia Gloss card (click to view)"
                 }
               });
               idx += q.length;
@@ -4278,6 +4298,64 @@ function highlightReadingContainer(container, store, notePath) {
       }
     }
   }
+  const glosses = notePath ? store.getGlosses(notePath) : [];
+  if (glosses.length > 0) {
+    const validGlosses = glosses.filter((g) => (g.quote?.trim().length ?? 0) >= 2);
+    if (validGlosses.length > 0) {
+      const gWalker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          const parent = node.parentElement;
+          if (!parent) return NodeFilter.FILTER_REJECT;
+          if (parent.closest(".sv-gloss-hl, .frontmatter, .metadata-container, code, pre")) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          if (SKIP_TAGS.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
+          return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        }
+      });
+      const gNodes = [];
+      let curG;
+      while (curG = gWalker.nextNode()) {
+        gNodes.push(curG);
+      }
+      for (const node of gNodes) {
+        const text = node.nodeValue ?? "";
+        const hits = [];
+        for (const g of validGlosses) {
+          const q = g.quote.trim();
+          let idx = 0;
+          while ((idx = text.indexOf(q, idx)) !== -1) {
+            hits.push({ start: idx, end: idx + q.length, g });
+            idx += q.length;
+          }
+        }
+        if (hits.length === 0) continue;
+        hits.sort((a, b) => a.start - b.start || b.end - a.end);
+        const frag = document.createDocumentFragment();
+        let cursor = 0;
+        for (const h of hits) {
+          if (h.start < cursor) continue;
+          if (h.start > cursor) {
+            frag.appendChild(document.createTextNode(text.slice(cursor, h.start)));
+          }
+          const span = document.createElement("span");
+          span.className = "sv-gloss-hl";
+          span.setAttribute("data-sv-gloss-id", h.g.id);
+          span.setAttribute(
+            "title",
+            h.g.question?.trim() ? h.g.question.trim() : zh ? "Scholia AI \u5361\u7247\uFF08\u70B9\u51FB\u67E5\u770B\uFF09" : "Scholia Gloss card (click to view)"
+          );
+          span.textContent = text.slice(h.start, h.end);
+          frag.appendChild(span);
+          cursor = h.end;
+        }
+        if (cursor < text.length) {
+          frag.appendChild(document.createTextNode(text.slice(cursor)));
+        }
+        node.parentNode?.replaceChild(frag, node);
+      }
+    }
+  }
   const { regex, byKey } = buildMatcher(store, notePath);
   if (!regex) return;
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
@@ -4351,7 +4429,7 @@ function refreshAllReadingViews(app, store) {
     const previewEl = view.previewMode?.containerEl;
     if (!previewEl) continue;
     const existing = previewEl.querySelectorAll(
-      "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai, span.sv-ann-hl"
+      "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai, span.sv-ann-hl, span.sv-gloss-hl"
     );
     const parents = /* @__PURE__ */ new Set();
     existing.forEach((el) => {
@@ -7663,10 +7741,34 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
       const annEl = rawTarget?.closest("span.sv-ann-hl");
       const annId = annEl?.dataset.svAnnId;
       if (annId) {
+        document.querySelectorAll(".sv-ann-hl.is-active, .sv-gloss-hl.is-active").forEach((el) => el.removeClass("is-active"));
+        annEl.addClass("is-active");
         void (async () => {
           const view = await this.activateGlossMarginView(md.file.path);
           this.glossController.setActiveId(annId);
           view?.scrollToCard(annId);
+        })();
+        return;
+      }
+      const glossEl = rawTarget?.closest("span.sv-gloss-hl");
+      const glossId = glossEl?.dataset.svGlossId;
+      if (glossId) {
+        document.querySelectorAll(".sv-ann-hl.is-active, .sv-gloss-hl.is-active").forEach((el) => el.removeClass("is-active"));
+        glossEl.addClass("is-active");
+        void (async () => {
+          const list = this.store.getGlosses(md.file.path);
+          for (const g of list) {
+            if (g.id !== glossId && !g.collapsed) {
+              g.collapsed = true;
+              await this.store.upsertGloss(g, true);
+            } else if (g.id === glossId && g.collapsed) {
+              g.collapsed = false;
+              await this.store.upsertGloss(g, true);
+            }
+          }
+          const view = await this.activateGlossMarginView(md.file.path);
+          this.glossController.setActiveId(glossId);
+          view?.scrollToCard(glossId);
         })();
       }
     });
