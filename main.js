@@ -3403,6 +3403,7 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
     this.webOn = false;
     this.illustrateOn = false;
     this.renderScheduled = false;
+    this.noteTextCache = null;
   }
   getViewType() {
     return VIEW_TYPE_GLOSS;
@@ -3446,7 +3447,18 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
   setTargetPath(path) {
     if (path && path !== this.currentPath) {
       this.currentPath = path;
+      void this.loadNoteTextForSort(path);
       this.render();
+    }
+  }
+  async loadNoteTextForSort(path) {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof import_obsidian6.TFile)) return;
+    const text = await this.app.vault.cachedRead(file);
+    if (this.currentPath === path) {
+      const changed = this.noteTextCache?.path !== path || this.noteTextCache?.text !== text;
+      this.noteTextCache = { path, text };
+      if (changed) this.scheduleRender();
     }
   }
   focusComposer() {
@@ -3470,6 +3482,7 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
     const next = md?.file?.path ?? this.app.workspace.getActiveFile()?.path ?? "";
     if (next && next.endsWith(".md") && next !== this.currentPath) {
       this.currentPath = next;
+      void this.loadNoteTextForSort(next);
       this.render();
     }
   }
@@ -3600,22 +3613,46 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
     if (brief || this.controller.isBriefLoading(this.currentPath)) {
       this.renderBriefSection(stage, brief, zh);
     }
+    if (this.currentPath && this.noteTextCache?.path !== this.currentPath) {
+      void this.loadNoteTextForSort(this.currentPath);
+    }
+    const noteText = this.noteTextCache?.path === this.currentPath ? this.noteTextCache.text : "";
+    const posOf = (quote, para, line) => {
+      const q = quote?.trim();
+      if (q && noteText) {
+        const idx = noteText.indexOf(q);
+        if (idx >= 0) return idx;
+      }
+      if (typeof line === "number" && line > 0) return line * 1e3;
+      if (typeof para === "number" && para > 0) return para * 1e4;
+      return Number.MAX_SAFE_INTEGER;
+    };
     const glosses = this.filter === "notes" ? [] : this.store.getGlosses(this.currentPath);
     const notes = this.filter === "glosses" ? [] : this.store.getAnnotations(this.currentPath);
     const items = [
-      ...glosses.map((g) => ({
-        kind: "gloss",
-        para: g.fromPara ?? g.atPara ?? 999999,
-        ts: g.createdAt,
-        data: g
-      })),
-      ...notes.map((n) => ({
-        kind: "note",
-        para: n.para ?? 999999,
-        ts: n.createdAt,
-        data: n
-      }))
-    ].sort((a, b) => a.para !== b.para ? a.para - b.para : b.ts - a.ts);
+      ...glosses.map((g) => {
+        const para = g.fromPara ?? g.atPara ?? 999999;
+        return {
+          kind: "gloss",
+          para,
+          pos: posOf(g.quote, g.fromPara ?? g.atPara),
+          ts: g.createdAt,
+          data: g
+        };
+      }),
+      ...notes.map((n) => {
+        const para = n.para ?? 999999;
+        return {
+          kind: "note",
+          para,
+          pos: posOf(n.quote, n.para, n.line),
+          ts: n.createdAt,
+          data: n
+        };
+      })
+    ].sort(
+      (a, b) => a.pos !== b.pos ? a.pos - b.pos : a.para !== b.para ? a.para - b.para : a.ts - b.ts
+    );
     if (items.length === 0 && !brief) {
       stage.createDiv({
         cls: "sv-gm-empty",

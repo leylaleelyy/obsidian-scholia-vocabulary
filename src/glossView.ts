@@ -1,4 +1,4 @@
-import { ItemView, MarkdownView, Notice, setIcon, WorkspaceLeaf } from "obsidian";
+import { ItemView, MarkdownView, Notice, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import { ARTICLE_QUESTIONS, isImageGenConfigured, isWebSearchConfigured } from "./glossAi";
 import { renderGlossCard, renderNoteCard } from "./glossCard";
 import { GlossController } from "./glossController";
@@ -24,6 +24,7 @@ export class GlossMarginView extends ItemView {
   private unsubStore?: () => void;
   private unsubCtrl?: () => void;
   private renderScheduled = false;
+  private noteTextCache: { path: string; text: string } | null = null;
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -83,7 +84,19 @@ export class GlossMarginView extends ItemView {
   setTargetPath(path: string): void {
     if (path && path !== this.currentPath) {
       this.currentPath = path;
+      void this.loadNoteTextForSort(path);
       this.render();
+    }
+  }
+
+  private async loadNoteTextForSort(path: string): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    const text = await this.app.vault.cachedRead(file);
+    if (this.currentPath === path) {
+      const changed = this.noteTextCache?.path !== path || this.noteTextCache?.text !== text;
+      this.noteTextCache = { path, text };
+      if (changed) this.scheduleRender();
     }
   }
 
@@ -111,6 +124,7 @@ export class GlossMarginView extends ItemView {
     const next = md?.file?.path ?? this.app.workspace.getActiveFile()?.path ?? "";
     if (next && next.endsWith(".md") && next !== this.currentPath) {
       this.currentPath = next;
+      void this.loadNoteTextForSort(next);
       this.render();
     }
   }
@@ -279,28 +293,57 @@ export class GlossMarginView extends ItemView {
       this.renderBriefSection(stage, brief, zh);
     }
 
-    // Merge & sort cards
+    // Merge & sort cards strictly by article order (character offset -> paragraph -> line -> createdAt)
+    if (this.currentPath && this.noteTextCache?.path !== this.currentPath) {
+      void this.loadNoteTextForSort(this.currentPath);
+    }
+    const noteText = this.noteTextCache?.path === this.currentPath ? this.noteTextCache.text : "";
+    const posOf = (quote?: string, para?: number, line?: number): number => {
+      const q = quote?.trim();
+      if (q && noteText) {
+        const idx = noteText.indexOf(q);
+        if (idx >= 0) return idx;
+      }
+      if (typeof line === "number" && line > 0) return line * 1000;
+      if (typeof para === "number" && para > 0) return para * 10000;
+      return Number.MAX_SAFE_INTEGER;
+    };
+
     const glosses = this.filter === "notes" ? [] : this.store.getGlosses(this.currentPath);
     const notes = this.filter === "glosses" ? [] : this.store.getAnnotations(this.currentPath);
 
     type MarginItem =
-      | { kind: "gloss"; para: number; ts: number; data: GlossRecord }
-      | { kind: "note"; para: number; ts: number; data: NoteAnnotation };
+      | { kind: "gloss"; para: number; pos: number; ts: number; data: GlossRecord }
+      | { kind: "note"; para: number; pos: number; ts: number; data: NoteAnnotation };
 
     const items: MarginItem[] = [
-      ...glosses.map((g) => ({
-        kind: "gloss" as const,
-        para: g.fromPara ?? g.atPara ?? 999999,
-        ts: g.createdAt,
-        data: g,
-      })),
-      ...notes.map((n) => ({
-        kind: "note" as const,
-        para: n.para ?? 999999,
-        ts: n.createdAt,
-        data: n,
-      })),
-    ].sort((a, b) => (a.para !== b.para ? a.para - b.para : b.ts - a.ts));
+      ...glosses.map((g) => {
+        const para = g.fromPara ?? g.atPara ?? 999999;
+        return {
+          kind: "gloss" as const,
+          para,
+          pos: posOf(g.quote, g.fromPara ?? g.atPara),
+          ts: g.createdAt,
+          data: g,
+        };
+      }),
+      ...notes.map((n) => {
+        const para = n.para ?? 999999;
+        return {
+          kind: "note" as const,
+          para,
+          pos: posOf(n.quote, n.para, n.line),
+          ts: n.createdAt,
+          data: n,
+        };
+      }),
+    ].sort((a, b) =>
+      a.pos !== b.pos
+        ? a.pos - b.pos
+        : a.para !== b.para
+        ? a.para - b.para
+        : a.ts - b.ts
+    );
 
     if (items.length === 0 && !brief) {
       stage.createDiv({
