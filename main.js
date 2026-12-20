@@ -2097,10 +2097,12 @@ function findParaForLocation(paras, line, quote) {
     return matched;
   }
   if (quote) {
-    const needle = quote.trim().replace(/\s+/g, " ").slice(0, 80).toLowerCase();
-    if (needle) {
+    const stripMd = (s) => s.replace(/\[\[([^\]|]+\|)?([^\]]+)\]\]/g, "$2").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*_`~=#>]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+    const cleanQ = stripMd(quote);
+    const needles = [cleanQ.slice(0, 80), cleanQ.slice(0, 28)].filter((n) => n.length >= 4);
+    for (const needle of needles) {
       for (const p of paras) {
-        if (p.text.replace(/\s+/g, " ").toLowerCase().includes(needle)) {
+        if (stripMd(p.text).includes(needle)) {
           return p.n;
         }
       }
@@ -2175,6 +2177,7 @@ var GlossController = class {
     this.store = store;
     this.controllers = /* @__PURE__ */ new Map();
     this.activeId = null;
+    this.pendingScrollId = null;
     this.briefLoading = /* @__PURE__ */ new Set();
     this.uiListeners = /* @__PURE__ */ new Set();
   }
@@ -2188,9 +2191,15 @@ var GlossController = class {
   getActiveId() {
     return this.activeId;
   }
-  setActiveId(id) {
+  setActiveId(id, scrollIntoView = false) {
     this.activeId = id;
+    if (scrollIntoView && id) this.pendingScrollId = id;
     this.emit();
+  }
+  consumePendingScrollId() {
+    const id = this.pendingScrollId;
+    this.pendingScrollId = null;
+    return id;
   }
   isBusy(glossId) {
     return this.controllers.has(glossId);
@@ -2523,6 +2532,7 @@ ${(record.quote || record.question || result.text).slice(0, 500)}`;
       updatedAt: now
     };
     this.activeId = ann.id;
+    this.pendingScrollId = ann.id;
     await this.store.upsertAnnotation(ann);
     return ann;
   }
@@ -2590,14 +2600,18 @@ ${(record.quote || record.question || result.text).slice(0, 500)}`;
         const blocks = container.querySelectorAll(
           ".markdown-preview-sizer p, .markdown-preview-sizer li, .markdown-preview-sizer blockquote, .markdown-preview-sizer h1, .markdown-preview-sizer h2, .markdown-preview-sizer h3, .markdown-preview-sizer h4"
         );
-        for (const el of Array.from(blocks)) {
-          const txt = (el.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-          if (txt.includes(needle)) {
-            el.scrollIntoView({ behavior: "smooth", block: "center" });
-            el.addClass("sv-jump-flash");
-            window.setTimeout(() => el.removeClass("sv-jump-flash"), 1400);
-            break;
-          }
+        const cleanBlock = (el) => {
+          const clone = el.cloneNode(true);
+          clone.querySelectorAll("rt").forEach((rt) => rt.remove());
+          return (clone.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+        };
+        const shortNeedle = needle.slice(0, 24);
+        const arr = Array.from(blocks);
+        const hitEl = arr.find((el) => cleanBlock(el).includes(needle)) ?? (shortNeedle.length >= 6 ? arr.find((el) => cleanBlock(el).includes(shortNeedle)) : void 0);
+        if (hitEl) {
+          hitEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          hitEl.addClass("sv-jump-flash");
+          window.setTimeout(() => hitEl.removeClass("sv-jump-flash"), 1400);
         }
       }
     }
@@ -3403,6 +3417,7 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
     this.webOn = false;
     this.illustrateOn = false;
     this.renderScheduled = false;
+    this.pendingScrollId = null;
     this.noteTextCache = null;
   }
   getViewType() {
@@ -3465,11 +3480,15 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
     this.composerInput?.focus();
   }
   scrollToCard(id) {
+    this.pendingScrollId = id;
     requestAnimationFrame(() => {
       const card = this.contentEl.querySelector(
         `[data-gloss-id="${id}"], [data-note-id="${id}"]`
       );
-      card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      if (card) {
+        this.pendingScrollId = null;
+        card.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
     });
   }
   triggerBrief() {
@@ -3801,7 +3820,18 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
         illustrate: this.illustrateOn
       });
     });
-    if (prevStageScroll > 0) {
+    const targetScrollId = this.pendingScrollId || this.controller.consumePendingScrollId();
+    if (targetScrollId) {
+      const targetCard = root.querySelector(
+        `[data-gloss-id="${targetScrollId}"], [data-note-id="${targetScrollId}"]`
+      );
+      if (targetCard) {
+        this.pendingScrollId = null;
+        requestAnimationFrame(() => {
+          targetCard.scrollIntoView({ block: "center", behavior: "smooth" });
+        });
+      }
+    } else if (prevStageScroll > 0) {
       stage.scrollTop = prevStageScroll;
     }
     if (composerFocused) {
@@ -7797,7 +7827,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
         annEl.addClass("is-active");
         void (async () => {
           const view = await this.activateGlossMarginView(md.file.path);
-          this.glossController.setActiveId(annId);
+          this.glossController.setActiveId(annId, true);
           view?.scrollToCard(annId);
         })();
         return;
@@ -7819,7 +7849,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
             }
           }
           const view = await this.activateGlossMarginView(md.file.path);
-          this.glossController.setActiveId(glossId);
+          this.glossController.setActiveId(glossId, true);
           view?.scrollToCard(glossId);
         })();
       }

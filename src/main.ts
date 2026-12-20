@@ -251,7 +251,7 @@ export default class ScholiaVocabularyPlugin extends Plugin {
         annEl.addClass("is-active");
         void (async () => {
           const view = await this.activateGlossMarginView(md.file!.path);
-          this.glossController.setActiveId(annId);
+          this.glossController.setActiveId(annId, true);
           view?.scrollToCard(annId);
         })();
         return;
@@ -274,7 +274,7 @@ export default class ScholiaVocabularyPlugin extends Plugin {
             }
           }
           const view = await this.activateGlossMarginView(md.file!.path);
-          this.glossController.setActiveId(glossId);
+          this.glossController.setActiveId(glossId, true);
           view?.scrollToCard(glossId);
         })();
       }

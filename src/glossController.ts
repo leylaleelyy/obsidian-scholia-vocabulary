@@ -43,6 +43,7 @@ export interface CreateGlossInput {
 export class GlossController {
   private controllers = new Map<string, AbortController>();
   private activeId: string | null = null;
+  private pendingScrollId: string | null = null;
   private briefLoading = new Set<string>();
   private uiListeners = new Set<() => void>();
 
@@ -61,9 +62,16 @@ export class GlossController {
     return this.activeId;
   }
 
-  setActiveId(id: string | null): void {
+  setActiveId(id: string | null, scrollIntoView = false): void {
     this.activeId = id;
+    if (scrollIntoView && id) this.pendingScrollId = id;
     this.emit();
+  }
+
+  consumePendingScrollId(): string | null {
+    const id = this.pendingScrollId;
+    this.pendingScrollId = null;
+    return id;
   }
 
   isBusy(glossId: string): boolean {
@@ -464,6 +472,7 @@ export class GlossController {
           updatedAt: now,
         };
     this.activeId = ann.id;
+    this.pendingScrollId = ann.id;
     await this.store.upsertAnnotation(ann);
     return ann;
   }
@@ -547,14 +556,20 @@ export class GlossController {
         const blocks = container.querySelectorAll<HTMLElement>(
           ".markdown-preview-sizer p, .markdown-preview-sizer li, .markdown-preview-sizer blockquote, .markdown-preview-sizer h1, .markdown-preview-sizer h2, .markdown-preview-sizer h3, .markdown-preview-sizer h4"
         );
-        for (const el of Array.from(blocks)) {
-          const txt = (el.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-          if (txt.includes(needle)) {
-            el.scrollIntoView({ behavior: "smooth", block: "center" });
-            el.addClass("sv-jump-flash");
-            window.setTimeout(() => el.removeClass("sv-jump-flash"), 1400);
-            break;
-          }
+        const cleanBlock = (el: HTMLElement) => {
+          const clone = el.cloneNode(true) as HTMLElement;
+          clone.querySelectorAll("rt").forEach((rt) => rt.remove());
+          return (clone.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+        };
+        const shortNeedle = needle.slice(0, 24);
+        const arr = Array.from(blocks);
+        const hitEl =
+          arr.find((el) => cleanBlock(el).includes(needle)) ??
+          (shortNeedle.length >= 6 ? arr.find((el) => cleanBlock(el).includes(shortNeedle)) : undefined);
+        if (hitEl) {
+          hitEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          hitEl.addClass("sv-jump-flash");
+          window.setTimeout(() => hitEl.removeClass("sv-jump-flash"), 1400);
         }
       }
     }

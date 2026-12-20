@@ -24,6 +24,7 @@ export class GlossMarginView extends ItemView {
   private unsubStore?: () => void;
   private unsubCtrl?: () => void;
   private renderScheduled = false;
+  private pendingScrollId: string | null = null;
   private noteTextCache: { path: string; text: string } | null = null;
 
   constructor(
@@ -105,11 +106,15 @@ export class GlossMarginView extends ItemView {
   }
 
   scrollToCard(id: string): void {
+    this.pendingScrollId = id;
     requestAnimationFrame(() => {
       const card = this.contentEl.querySelector<HTMLElement>(
         `[data-gloss-id="${id}"], [data-note-id="${id}"]`
       );
-      card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      if (card) {
+        this.pendingScrollId = null;
+        card.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
     });
   }
 
@@ -505,7 +510,18 @@ export class GlossMarginView extends ItemView {
       });
     });
 
-    if (prevStageScroll > 0) {
+    const targetScrollId = this.pendingScrollId || this.controller.consumePendingScrollId();
+    if (targetScrollId) {
+      const targetCard = root.querySelector<HTMLElement>(
+        `[data-gloss-id="${targetScrollId}"], [data-note-id="${targetScrollId}"]`
+      );
+      if (targetCard) {
+        this.pendingScrollId = null;
+        requestAnimationFrame(() => {
+          targetCard.scrollIntoView({ block: "center", behavior: "smooth" });
+        });
+      }
+    } else if (prevStageScroll > 0) {
       stage.scrollTop = prevStageScroll;
     }
 

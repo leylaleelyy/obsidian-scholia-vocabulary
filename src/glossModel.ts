@@ -180,10 +180,19 @@ export function findParaForLocation(
     return matched;
   }
   if (quote) {
-    const needle = quote.trim().replace(/\s+/g, " ").slice(0, 80).toLowerCase();
-    if (needle) {
+    const stripMd = (s: string) =>
+      s
+        .replace(/\[\[([^\]|]+\|)?([^\]]+)\]\]/g, "$2")
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        .replace(/[*_`~=#>]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
+    const cleanQ = stripMd(quote);
+    const needles = [cleanQ.slice(0, 80), cleanQ.slice(0, 28)].filter((n) => n.length >= 4);
+    for (const needle of needles) {
       for (const p of paras) {
-        if (p.text.replace(/\s+/g, " ").toLowerCase().includes(needle)) {
+        if (stripMd(p.text).includes(needle)) {
           return p.n;
         }
       }
