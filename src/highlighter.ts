@@ -233,17 +233,27 @@ export function createEditorHighlightExtension(store: VocabStore) {
             }
           }
 
+          const seenUnderlineRanges = new Set<string>();
           const addRangeMatches = (
             rawQuote: string,
             cls: string,
-            attrs: Record<string, string>
+            attrs: Record<string, string>,
+            dedupeUnderline = false
           ) => {
             const q = rawQuote.trim();
             if (q.length < 2) return;
+            const pushSpan = (from: number, to: number) => {
+              if (dedupeUnderline) {
+                const key = `${from}:${to}`;
+                if (seenUnderlineRanges.has(key)) return;
+                seenUnderlineRanges.add(key);
+              }
+              spans.push({ from, to, cls, attrs });
+            };
             let matchedAny = false;
             let idx = 0;
             while ((idx = slice.indexOf(q, idx)) !== -1) {
-              spans.push({ from: startPos + idx, to: startPos + idx + q.length, cls, attrs });
+              pushSpan(startPos + idx, startPos + idx + q.length);
               matchedAny = true;
               idx += q.length;
             }
@@ -256,7 +266,7 @@ export function createEditorHighlightExtension(store: VocabStore) {
               for (const seg of targets) {
                 let sIdx = 0;
                 while ((sIdx = slice.indexOf(seg, sIdx)) !== -1) {
-                  spans.push({ from: startPos + sIdx, to: startPos + sIdx + seg.length, cls, attrs });
+                  pushSpan(startPos + sIdx, startPos + sIdx + seg.length);
                   sIdx += seg.length;
                 }
               }
@@ -271,7 +281,7 @@ export function createEditorHighlightExtension(store: VocabStore) {
                 : zh
                 ? "Scholia 批注（点击查看）"
                 : "Scholia annotation (click to view)",
-            });
+            }, true);
           }
 
           for (const g of glosses) {
@@ -282,7 +292,7 @@ export function createEditorHighlightExtension(store: VocabStore) {
                 : zh
                 ? "Scholia AI 卡片（点击查看）"
                 : "Scholia Gloss card (click to view)",
-            });
+            }, true);
           }
         }
 
@@ -329,7 +339,7 @@ const SKIP_TAGS = new Set([
 function wrapQuoteRangesInContainer(
   container: HTMLElement,
   items: Array<{ quote: string; className: string; attrs: Record<string, string> }>,
-  alreadyClass: string
+  alreadySelectors: string
 ): void {
   const valid = items.filter((it) => it.quote.trim().length >= 2);
   if (valid.length === 0) return;
@@ -346,7 +356,7 @@ function wrapQuoteRangesInContainer(
       acceptNode(node) {
         const parent = node.parentElement;
         if (!parent) return NodeFilter.FILTER_REJECT;
-        if (parent.closest(`.${alreadyClass}, .frontmatter, .metadata-container, code, pre, rt`)) {
+        if (parent.closest(`${alreadySelectors}, .frontmatter, .metadata-container, code, pre, rt`)) {
           return NodeFilter.FILTER_REJECT;
         }
         if (parent.tagName === "SCRIPT" || parent.tagName === "STYLE" || parent.tagName === "BUTTON" || parent.tagName === "SVG") {
@@ -392,9 +402,19 @@ function wrapQuoteRangesInContainer(
     }
     if (hits.length === 0) continue;
 
-    // Apply each hit onto the overlapping Text nodes (process from end to start so offsets stay valid)
-    hits.sort((a, b) => b.start - a.start || b.end - a.end);
+    // Deduplicate overlapping hits within the same block so text is never double-underlined
+    hits.sort((a, b) => a.start - b.start || b.end - a.end);
+    const dedupedHits: typeof hits = [];
+    let maxEnd = -1;
     for (const h of hits) {
+      if (h.start < maxEnd) continue;
+      dedupedHits.push(h);
+      maxEnd = h.end;
+    }
+
+    // Apply each hit onto the overlapping Text nodes (process from end to start so offsets stay valid)
+    dedupedHits.sort((a, b) => b.start - a.start || b.end - a.end);
+    for (const h of dedupedHits) {
       for (let i = segments.length - 1; i >= 0; i--) {
         const seg = segments[i];
         if (seg.end <= h.start || seg.start >= h.end) continue;
@@ -446,7 +466,7 @@ export function highlightReadingContainer(
             : "Scholia annotation (click to view)",
         },
       })),
-      "sv-ann-hl"
+      ".sv-ann-hl, .sv-gloss-hl"
     );
   }
 
@@ -466,7 +486,7 @@ export function highlightReadingContainer(
             : "Scholia Gloss card (click to view)",
         },
       })),
-      "sv-gloss-hl"
+      ".sv-ann-hl, .sv-gloss-hl"
     );
   }
 

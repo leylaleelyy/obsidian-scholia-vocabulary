@@ -4202,13 +4202,22 @@ function createEditorHighlightExtension(store) {
               spans.push({ from: absFrom, to: absTo, cls: clsParts.join(" "), attrs });
             }
           }
-          const addRangeMatches = (rawQuote, cls, attrs) => {
+          const seenUnderlineRanges = /* @__PURE__ */ new Set();
+          const addRangeMatches = (rawQuote, cls, attrs, dedupeUnderline = false) => {
             const q = rawQuote.trim();
             if (q.length < 2) return;
+            const pushSpan = (from2, to2) => {
+              if (dedupeUnderline) {
+                const key = `${from2}:${to2}`;
+                if (seenUnderlineRanges.has(key)) return;
+                seenUnderlineRanges.add(key);
+              }
+              spans.push({ from: from2, to: to2, cls, attrs });
+            };
             let matchedAny = false;
             let idx = 0;
             while ((idx = slice.indexOf(q, idx)) !== -1) {
-              spans.push({ from: startPos + idx, to: startPos + idx + q.length, cls, attrs });
+              pushSpan(startPos + idx, startPos + idx + q.length);
               matchedAny = true;
               idx += q.length;
             }
@@ -4218,7 +4227,7 @@ function createEditorHighlightExtension(store) {
               for (const seg of targets) {
                 let sIdx = 0;
                 while ((sIdx = slice.indexOf(seg, sIdx)) !== -1) {
-                  spans.push({ from: startPos + sIdx, to: startPos + sIdx + seg.length, cls, attrs });
+                  pushSpan(startPos + sIdx, startPos + sIdx + seg.length);
                   sIdx += seg.length;
                 }
               }
@@ -4228,13 +4237,13 @@ function createEditorHighlightExtension(store) {
             addRangeMatches(ann.quote, `sv-ann-hl sv-ann-${ann.color}`, {
               "data-sv-ann-id": ann.id,
               title: ann.note?.trim() ? ann.note.trim() : zh ? "Scholia \u6279\u6CE8\uFF08\u70B9\u51FB\u67E5\u770B\uFF09" : "Scholia annotation (click to view)"
-            });
+            }, true);
           }
           for (const g of glosses) {
             addRangeMatches(g.quote ?? "", "sv-gloss-hl", {
               "data-sv-gloss-id": g.id,
               title: g.question?.trim() ? g.question.trim() : zh ? "Scholia AI \u5361\u7247\uFF08\u70B9\u51FB\u67E5\u770B\uFF09" : "Scholia Gloss card (click to view)"
-            });
+            }, true);
           }
         }
         if (spans.length === 0) return import_view.Decoration.none;
@@ -4271,7 +4280,7 @@ var SKIP_TAGS = /* @__PURE__ */ new Set([
   "RUBY",
   "RT"
 ]);
-function wrapQuoteRangesInContainer(container, items, alreadyClass) {
+function wrapQuoteRangesInContainer(container, items, alreadySelectors) {
   const valid = items.filter((it) => it.quote.trim().length >= 2);
   if (valid.length === 0) return;
   const blocks = Array.from(
@@ -4284,7 +4293,7 @@ function wrapQuoteRangesInContainer(container, items, alreadyClass) {
       acceptNode(node) {
         const parent = node.parentElement;
         if (!parent) return NodeFilter.FILTER_REJECT;
-        if (parent.closest(`.${alreadyClass}, .frontmatter, .metadata-container, code, pre, rt`)) {
+        if (parent.closest(`${alreadySelectors}, .frontmatter, .metadata-container, code, pre, rt`)) {
           return NodeFilter.FILTER_REJECT;
         }
         if (parent.tagName === "SCRIPT" || parent.tagName === "STYLE" || parent.tagName === "BUTTON" || parent.tagName === "SVG") {
@@ -4324,8 +4333,16 @@ function wrapQuoteRangesInContainer(container, items, alreadyClass) {
       }
     }
     if (hits.length === 0) continue;
-    hits.sort((a, b) => b.start - a.start || b.end - a.end);
+    hits.sort((a, b) => a.start - b.start || b.end - a.end);
+    const dedupedHits = [];
+    let maxEnd = -1;
     for (const h of hits) {
+      if (h.start < maxEnd) continue;
+      dedupedHits.push(h);
+      maxEnd = h.end;
+    }
+    dedupedHits.sort((a, b) => b.start - a.start || b.end - a.end);
+    for (const h of dedupedHits) {
       for (let i = segments.length - 1; i >= 0; i--) {
         const seg = segments[i];
         if (seg.end <= h.start || seg.start >= h.end) continue;
@@ -4363,7 +4380,7 @@ function highlightReadingContainer(container, store, notePath) {
           title: ann.note?.trim() ? ann.note.trim() : zh ? "Scholia \u6279\u6CE8\uFF08\u70B9\u51FB\u67E5\u770B\uFF09" : "Scholia annotation (click to view)"
         }
       })),
-      "sv-ann-hl"
+      ".sv-ann-hl, .sv-gloss-hl"
     );
   }
   if (glosses.length > 0) {
@@ -4377,7 +4394,7 @@ function highlightReadingContainer(container, store, notePath) {
           title: g.question?.trim() ? g.question.trim() : zh ? "Scholia AI \u5361\u7247\uFF08\u70B9\u51FB\u67E5\u770B\uFF09" : "Scholia Gloss card (click to view)"
         }
       })),
-      "sv-gloss-hl"
+      ".sv-ann-hl, .sv-gloss-hl"
     );
   }
   const { regex, byKey } = buildMatcher(store, notePath);
