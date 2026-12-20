@@ -233,52 +233,56 @@ export function createEditorHighlightExtension(store: VocabStore) {
             }
           }
 
-          for (const ann of annotations) {
-            const q = ann.quote.trim();
-            if (q.length < 2) continue;
+          const addRangeMatches = (
+            rawQuote: string,
+            cls: string,
+            attrs: Record<string, string>
+          ) => {
+            const q = rawQuote.trim();
+            if (q.length < 2) return;
+            let matchedAny = false;
             let idx = 0;
             while ((idx = slice.indexOf(q, idx)) !== -1) {
-              const absFrom = startPos + idx;
-              const absTo = absFrom + q.length;
-              spans.push({
-                from: absFrom,
-                to: absTo,
-                cls: `sv-ann-hl sv-ann-${ann.color}`,
-                attrs: {
-                  "data-sv-ann-id": ann.id,
-                  title: ann.note?.trim()
-                    ? ann.note.trim()
-                    : zh
-                    ? "Scholia 批注（点击查看）"
-                    : "Scholia annotation (click to view)",
-                },
-              });
+              spans.push({ from: startPos + idx, to: startPos + idx + q.length, cls, attrs });
+              matchedAny = true;
               idx += q.length;
             }
+            if (!matchedAny && q.length >= 16) {
+              const segments = q
+                .split(/\n+/)
+                .map((s) => s.trim())
+                .filter((s) => s.length >= 6);
+              const targets = segments.length > 0 ? segments : [q.slice(0, 28)];
+              for (const seg of targets) {
+                let sIdx = 0;
+                while ((sIdx = slice.indexOf(seg, sIdx)) !== -1) {
+                  spans.push({ from: startPos + sIdx, to: startPos + sIdx + seg.length, cls, attrs });
+                  sIdx += seg.length;
+                }
+              }
+            }
+          };
+
+          for (const ann of annotations) {
+            addRangeMatches(ann.quote, `sv-ann-hl sv-ann-${ann.color}`, {
+              "data-sv-ann-id": ann.id,
+              title: ann.note?.trim()
+                ? ann.note.trim()
+                : zh
+                ? "Scholia 批注（点击查看）"
+                : "Scholia annotation (click to view)",
+            });
           }
 
           for (const g of glosses) {
-            const q = g.quote?.trim() ?? "";
-            if (q.length < 2) continue;
-            let idx = 0;
-            while ((idx = slice.indexOf(q, idx)) !== -1) {
-              const absFrom = startPos + idx;
-              const absTo = absFrom + q.length;
-              spans.push({
-                from: absFrom,
-                to: absTo,
-                cls: "sv-gloss-hl",
-                attrs: {
-                  "data-sv-gloss-id": g.id,
-                  title: g.question?.trim()
-                    ? g.question.trim()
-                    : zh
-                    ? "Scholia AI 卡片（点击查看）"
-                    : "Scholia Gloss card (click to view)",
-                },
-              });
-              idx += q.length;
-            }
+            addRangeMatches(g.quote ?? "", "sv-gloss-hl", {
+              "data-sv-gloss-id": g.id,
+              title: g.question?.trim()
+                ? g.question.trim()
+                : zh
+                ? "Scholia AI 卡片（点击查看）"
+                : "Scholia Gloss card (click to view)",
+            });
           }
         }
 
@@ -322,143 +326,148 @@ const SKIP_TAGS = new Set([
   "RT",
 ]);
 
+function wrapQuoteRangesInContainer(
+  container: HTMLElement,
+  items: Array<{ quote: string; className: string; attrs: Record<string, string> }>,
+  alreadyClass: string
+): void {
+  const valid = items.filter((it) => it.quote.trim().length >= 2);
+  if (valid.length === 0) return;
+
+  const blocks = Array.from(
+    container.querySelectorAll<HTMLElement>("p, li, blockquote, h1, h2, h3, h4, h5, h6, td")
+  );
+  const targets = blocks.length > 0 ? blocks : [container];
+
+  for (const block of targets) {
+    if (block.closest(".frontmatter, .metadata-container, code, pre")) continue;
+
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const parent = node.parentElement;
+        if (!parent) return NodeFilter.FILTER_REJECT;
+        if (parent.closest(`.${alreadyClass}, .frontmatter, .metadata-container, code, pre, rt`)) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        if (parent.tagName === "SCRIPT" || parent.tagName === "STYLE" || parent.tagName === "BUTTON" || parent.tagName === "SVG") {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      },
+    });
+
+    const segments: Array<{ node: Text; start: number; end: number }> = [];
+    let fullText = "";
+    let cur: Node | null;
+    while ((cur = walker.nextNode())) {
+      const t = cur as Text;
+      const val = t.nodeValue ?? "";
+      if (!val) continue;
+      const start = fullText.length;
+      fullText += val;
+      segments.push({ node: t, start, end: fullText.length });
+    }
+    if (!fullText || segments.length === 0) continue;
+
+    const hits: Array<{ start: number; end: number; item: (typeof valid)[number] }> = [];
+    for (const item of valid) {
+      const q = item.quote.trim();
+      let idx = fullText.indexOf(q);
+      if (idx === -1 && q.length >= 16) {
+        const firstSeg = q
+          .split(/\n+/)
+          .map((s) => s.trim())
+          .find((s) => s.length >= 6);
+        const probe = firstSeg || q.slice(0, 24);
+        idx = fullText.indexOf(probe);
+        if (idx !== -1) {
+          hits.push({ start: idx, end: idx + probe.length, item });
+          continue;
+        }
+      }
+      while (idx !== -1) {
+        hits.push({ start: idx, end: idx + q.length, item });
+        idx = fullText.indexOf(q, idx + q.length);
+      }
+    }
+    if (hits.length === 0) continue;
+
+    // Apply each hit onto the overlapping Text nodes (process from end to start so offsets stay valid)
+    hits.sort((a, b) => b.start - a.start || b.end - a.end);
+    for (const h of hits) {
+      for (let i = segments.length - 1; i >= 0; i--) {
+        const seg = segments[i];
+        if (seg.end <= h.start || seg.start >= h.end) continue;
+        const localStart = Math.max(0, h.start - seg.start);
+        const localEnd = Math.min(seg.end - seg.start, h.end - seg.start);
+        if (localEnd <= localStart) continue;
+
+        const text = seg.node.nodeValue ?? "";
+        const frag = document.createDocumentFragment();
+        if (localStart > 0) frag.appendChild(document.createTextNode(text.slice(0, localStart)));
+
+        const span = document.createElement("span");
+        span.className = h.item.className;
+        for (const [k, v] of Object.entries(h.item.attrs)) {
+          span.setAttribute(k, v);
+        }
+        span.textContent = text.slice(localStart, localEnd);
+        frag.appendChild(span);
+
+        if (localEnd < text.length) frag.appendChild(document.createTextNode(text.slice(localEnd)));
+        seg.node.parentNode?.replaceChild(frag, seg.node);
+      }
+    }
+  }
+}
+
 export function highlightReadingContainer(
   container: HTMLElement,
   store: VocabStore,
   notePath?: string
 ): void {
   const annotations = notePath ? store.getAnnotations(notePath) : [];
+  const glosses = notePath ? store.getGlosses(notePath) : [];
   const zh = store.settings.lang === "zh";
 
-  // 1. Highlight Scholia NoteAnnotations first so vocabulary/Word Wise can still apply inside them
+  // 1. Highlight Scholia NoteAnnotations across block elements
   if (annotations.length > 0) {
-    const validAnns = annotations.filter((a) => a.quote.trim().length >= 2);
-    if (validAnns.length > 0) {
-      const annWalker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
-        acceptNode(node) {
-          const parent = node.parentElement;
-          if (!parent) return NodeFilter.FILTER_REJECT;
-          if (parent.closest(".sv-ann-hl, .frontmatter, .metadata-container, code, pre")) {
-            return NodeFilter.FILTER_REJECT;
-          }
-          if (SKIP_TAGS.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
-          return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+    wrapQuoteRangesInContainer(
+      container,
+      annotations.map((ann) => ({
+        quote: ann.quote,
+        className: `sv-ann-hl sv-ann-${ann.color}`,
+        attrs: {
+          "data-sv-ann-id": ann.id,
+          title: ann.note?.trim()
+            ? ann.note.trim()
+            : zh
+            ? "Scholia 批注（点击查看）"
+            : "Scholia annotation (click to view)",
         },
-      });
-      const annNodes: Text[] = [];
-      let curAnn: Node | null;
-      while ((curAnn = annWalker.nextNode())) {
-        annNodes.push(curAnn as Text);
-      }
-
-      for (const node of annNodes) {
-        const text = node.nodeValue ?? "";
-        const hits: Array<{ start: number; end: number; ann: (typeof validAnns)[number] }> = [];
-        for (const ann of validAnns) {
-          const q = ann.quote.trim();
-          let idx = 0;
-          while ((idx = text.indexOf(q, idx)) !== -1) {
-            hits.push({ start: idx, end: idx + q.length, ann });
-            idx += q.length;
-          }
-        }
-        if (hits.length === 0) continue;
-        hits.sort((a, b) => a.start - b.start || b.end - a.end);
-
-        const frag = document.createDocumentFragment();
-        let cursor = 0;
-        for (const h of hits) {
-          if (h.start < cursor) continue;
-          if (h.start > cursor) {
-            frag.appendChild(document.createTextNode(text.slice(cursor, h.start)));
-          }
-          const span = document.createElement("span");
-          span.className = `sv-ann-hl sv-ann-${h.ann.color}`;
-          span.setAttribute("data-sv-ann-id", h.ann.id);
-          span.setAttribute(
-            "title",
-            h.ann.note?.trim()
-              ? h.ann.note.trim()
-              : zh
-              ? "Scholia 批注（点击查看）"
-              : "Scholia annotation (click to view)"
-          );
-          span.textContent = text.slice(h.start, h.end);
-          frag.appendChild(span);
-          cursor = h.end;
-        }
-        if (cursor < text.length) {
-          frag.appendChild(document.createTextNode(text.slice(cursor)));
-        }
-        node.parentNode?.replaceChild(frag, node);
-      }
-    }
+      })),
+      "sv-ann-hl"
+    );
   }
 
-  // 1b. Underline Scholia Gloss card quotes (matching gloss-cn .m-hl)
-  const glosses = notePath ? store.getGlosses(notePath) : [];
+  // 1b. Underline Scholia Gloss card quotes across block elements (matching gloss-cn .m-hl)
   if (glosses.length > 0) {
-    const validGlosses = glosses.filter((g) => (g.quote?.trim().length ?? 0) >= 2);
-    if (validGlosses.length > 0) {
-      const gWalker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
-        acceptNode(node) {
-          const parent = node.parentElement;
-          if (!parent) return NodeFilter.FILTER_REJECT;
-          if (parent.closest(".sv-gloss-hl, .frontmatter, .metadata-container, code, pre")) {
-            return NodeFilter.FILTER_REJECT;
-          }
-          if (SKIP_TAGS.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
-          return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+    wrapQuoteRangesInContainer(
+      container,
+      glosses.map((g) => ({
+        quote: g.quote ?? "",
+        className: "sv-gloss-hl",
+        attrs: {
+          "data-sv-gloss-id": g.id,
+          title: g.question?.trim()
+            ? g.question.trim()
+            : zh
+            ? "Scholia AI 卡片（点击查看）"
+            : "Scholia Gloss card (click to view)",
         },
-      });
-      const gNodes: Text[] = [];
-      let curG: Node | null;
-      while ((curG = gWalker.nextNode())) {
-        gNodes.push(curG as Text);
-      }
-
-      for (const node of gNodes) {
-        const text = node.nodeValue ?? "";
-        const hits: Array<{ start: number; end: number; g: (typeof validGlosses)[number] }> = [];
-        for (const g of validGlosses) {
-          const q = g.quote!.trim();
-          let idx = 0;
-          while ((idx = text.indexOf(q, idx)) !== -1) {
-            hits.push({ start: idx, end: idx + q.length, g });
-            idx += q.length;
-          }
-        }
-        if (hits.length === 0) continue;
-        hits.sort((a, b) => a.start - b.start || b.end - a.end);
-
-        const frag = document.createDocumentFragment();
-        let cursor = 0;
-        for (const h of hits) {
-          if (h.start < cursor) continue;
-          if (h.start > cursor) {
-            frag.appendChild(document.createTextNode(text.slice(cursor, h.start)));
-          }
-          const span = document.createElement("span");
-          span.className = "sv-gloss-hl";
-          span.setAttribute("data-sv-gloss-id", h.g.id);
-          span.setAttribute(
-            "title",
-            h.g.question?.trim()
-              ? h.g.question.trim()
-              : zh
-              ? "Scholia AI 卡片（点击查看）"
-              : "Scholia Gloss card (click to view)"
-          );
-          span.textContent = text.slice(h.start, h.end);
-          frag.appendChild(span);
-          cursor = h.end;
-        }
-        if (cursor < text.length) {
-          frag.appendChild(document.createTextNode(text.slice(cursor)));
-        }
-        node.parentNode?.replaceChild(frag, node);
-      }
-    }
+      })),
+      "sv-gloss-hl"
+    );
   }
 
   // 2. Highlight saved vocabulary + Word Wise

@@ -140,10 +140,11 @@ export class LensController {
 
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
-    const quote = sel.toString().trim();
-    if (!quote || quote.length < 2) return;
-
     const range = sel.getRangeAt(0);
+    const frag = range.cloneContents();
+    frag.querySelectorAll("rt").forEach((rt) => rt.remove());
+    const quote = (frag.textContent ?? sel.toString()).trim();
+    if (!quote || quote.length < 2) return;
     const anchorEl = (range.commonAncestorContainer.nodeType === Node.TEXT_NODE
       ? range.commonAncestorContainer.parentElement
       : range.commonAncestorContainer) as HTMLElement | null;
