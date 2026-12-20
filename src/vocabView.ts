@@ -20,6 +20,15 @@ export const VIEW_TYPE_VOCAB = "scholia-vocabulary-view";
 
 type VocabFilter = "all" | "due" | WordStatus;
 
+function cleanCardText(raw: string | undefined): string {
+  if (!raw) return "";
+  return raw
+    .replace(/\s*<br\s*\/?>\s*/gi, "\n")
+    .replace(/<\/?(?:span|b|strong|i|em|u|mark|p|div|font)[^>]*>/gi, "")
+    .replace(/<[^>]+>/g, "")
+    .trim();
+}
+
 export class VocabItemView extends ItemView {
   private filter: VocabFilter = "all";
   private search = "";
@@ -326,24 +335,28 @@ export class VocabItemView extends ItemView {
     // Meanings
     const display = this.store.settings.display;
     const meanings = card.createDiv({ cls: "sv-wc-meanings" });
-    if (display !== "native" && d.english) {
-      meanings.createDiv({ cls: "sv-wc-english", text: d.english });
+    const engText = cleanCardText(d.english);
+    if (display !== "native" && engText) {
+      meanings.createDiv({ cls: "sv-wc-english", text: engText });
     }
-    if (d.collocations || d.tip) {
+    const collText = cleanCardText(d.collocations);
+    const tipText = cleanCardText(d.tip);
+    if (collText || tipText) {
       const notes = card.createDiv({ cls: "sv-wc-notes" });
-      if (d.collocations) {
+      if (collText) {
         const row = notes.createDiv({ cls: "sv-wc-note" });
         row.createSpan({ cls: "sv-wc-note-label", text: this.store.settings.lang === "zh" ? "搭配" : "Collocations" });
-        row.createSpan({ text: d.collocations.replace(/\s*<br\s*\/?>\s*/gi, "\n") });
+        row.createSpan({ text: collText });
       }
-      if (d.tip) {
+      if (tipText) {
         const row = notes.createDiv({ cls: "sv-wc-note" });
         row.createSpan({ cls: "sv-wc-note-label", text: this.store.settings.lang === "zh" ? "提示" : "Tip" });
-        row.createSpan({ text: d.tip.replace(/\s*<br\s*\/?>\s*/gi, "\n") });
+        row.createSpan({ text: tipText });
       }
     }
-    if (display !== "english" && d.native) {
-      meanings.createDiv({ cls: "sv-wc-native", text: d.native });
+    const natText = cleanCardText(d.native);
+    if (display !== "english" && natText) {
+      meanings.createDiv({ cls: "sv-wc-native", text: natText });
     }
 
     // Sources
@@ -353,8 +366,9 @@ export class VocabItemView extends ItemView {
       const srcWrap = card.createDiv({ cls: "sv-wc-sources" });
       for (const s of visible) {
         const box = srcWrap.createDiv({ cls: "sv-wc-source-box" });
-        if (s.sentence) {
-          box.createDiv({ cls: "sv-wc-sentence", text: s.sentence });
+        const sentText = cleanCardText(s.sentence);
+        if (sentText) {
+          box.createDiv({ cls: "sv-wc-sentence", text: sentText });
         }
         if (s.title || s.articleId) {
           const label = s.title || s.articleId;
