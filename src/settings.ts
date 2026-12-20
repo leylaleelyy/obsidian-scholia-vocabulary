@@ -12,6 +12,7 @@ import { UILang } from "./i18n";
 import { Accent, DefinitionDisplay } from "./model";
 import {
   ImageGenProvider,
+  VisionProvider,
   VocabStore,
   WebSearchProvider,
   WordWiseLang,
@@ -232,7 +233,7 @@ export class ScholiaSettingTab extends PluginSettingTab {
           })
       );
 
-    new Setting(containerEl)
+    const apiKeySetting = new Setting(containerEl)
       .setName(
         preset.requiresApiKey
           ? "API key"
@@ -276,6 +277,14 @@ export class ScholiaSettingTab extends PluginSettingTab {
             this.display();
           });
       });
+
+    if (preset.apiKeyUrl) {
+      apiKeySetting.addButton((b) =>
+        b
+          .setButtonText(zh ? "获取 Key ↗" : "Get Key ↗")
+          .onClick(() => window.open(preset.apiKeyUrl, "_blank", "noopener"))
+      );
+    }
 
     new Setting(containerEl)
       .setName(zh ? "接口地址 (Base URL)" : "Base URL")
@@ -412,18 +421,24 @@ export class ScholiaSettingTab extends PluginSettingTab {
 
     // ---- Web Search API ----
     new Setting(containerEl)
-      .setName(zh ? "联网搜索 API（用于 Check 核查与提问）" : "Web Search API (Fact-check & Ask)")
+      .setName(zh ? "联网搜索（用于 Check 核查与提问）" : "Web Search (Fact-check & Ask)")
       .setHeading();
 
     new Setting(containerEl)
       .setName(zh ? "搜索服务商" : "Web search provider")
+      .setDesc(
+        zh
+          ? "默认使用内置免费联网（DuckDuckGo + Wikipedia，无需 API Key）；也可按需切换至 Tavily / Exa / Serper。"
+          : "Uses built-in free search (DuckDuckGo + Wikipedia, no API key required) by default."
+      )
       .addDropdown((d) =>
         d
-          .addOption("none", zh ? "未启用" : "Disabled")
+          .addOption("free", zh ? "内置免费联网（无需 API Key）" : "Built-in Free (no API key)")
           .addOption("tavily", "Tavily")
           .addOption("exa", "Exa")
           .addOption("serper", "Serper (Google)")
           .addOption("custom", zh ? "自定义 JSON 接口" : "Custom JSON endpoint")
+          .addOption("none", zh ? "关闭联网" : "Disabled")
           .setValue(s.webSearchProvider)
           .onChange(async (v) => {
             s.webSearchProvider = v as WebSearchProvider;
@@ -432,8 +447,13 @@ export class ScholiaSettingTab extends PluginSettingTab {
           })
       );
 
-    if (s.webSearchProvider !== "none") {
-      new Setting(containerEl)
+    if (s.webSearchProvider !== "none" && s.webSearchProvider !== "free") {
+      const searchKeyUrl: Record<string, string> = {
+        tavily: "https://app.tavily.com/home",
+        exa: "https://dashboard.exa.ai/api-keys",
+        serper: "https://serper.dev/api-key",
+      };
+      const wsKeySetting = new Setting(containerEl)
         .setName("Web Search API Key")
         .addText((tx) => {
           tx.inputEl.type = "password";
@@ -445,6 +465,13 @@ export class ScholiaSettingTab extends PluginSettingTab {
               await this.store.save();
             });
         });
+      if (searchKeyUrl[s.webSearchProvider]) {
+        wsKeySetting.addButton((b) =>
+          b
+            .setButtonText(zh ? "获取 Key ↗" : "Get Key ↗")
+            .onClick(() => window.open(searchKeyUrl[s.webSearchProvider], "_blank", "noopener"))
+        );
+      }
 
       new Setting(containerEl)
         .setName(zh ? "搜索接口地址（可选）" : "Web Search Base URL (optional)")
@@ -464,6 +491,133 @@ export class ScholiaSettingTab extends PluginSettingTab {
         );
     }
 
+    // ---- Vision / Explain Image API ----
+    new Setting(containerEl)
+      .setName(zh ? "识图 / 图片解释 API（Explain Image / Vision）" : "Vision / Explain Image API")
+      .setHeading();
+
+    new Setting(containerEl)
+      .setName(zh ? "识图服务商" : "Vision provider")
+      .setDesc(
+        zh
+          ? "主模型不支持看图时（例如 DeepSeek），可在此单独配置一个识图模型；主模型已支持看图则保持“跟随主模型”。"
+          : "Use a separate vision model if your primary chat model is text-only (e.g. DeepSeek)."
+      )
+      .addDropdown((d) =>
+        d
+          .addOption("shared", zh ? "跟随主 AI 模型（默认）" : "Use primary AI model (default)")
+          .addOption("openai", "OpenAI (GPT-4.1 / GPT-4o / GPT-5.4)")
+          .addOption("qwen", "阿里云百炼 · 通义千问 (Qwen-VL)")
+          .addOption("siliconflow", "硅基流动 · SiliconFlow (Qwen3-VL)")
+          .addOption("gemini", "Google Gemini (Vision)")
+          .addOption("custom", zh ? "自定义 OpenAI 兼容识图接口" : "Custom OpenAI-compatible Vision")
+          .setValue(s.visionProvider)
+          .onChange(async (v) => {
+            s.visionProvider = v as VisionProvider;
+            await this.store.save();
+            this.display();
+          })
+      );
+
+    if (s.visionProvider !== "shared") {
+      const visionKeyUrls: Record<string, string> = {
+        openai: "https://platform.openai.com/api-keys",
+        qwen: "https://bailian.console.aliyun.com/?apiKey=1#/api-key",
+        siliconflow: "https://cloud.siliconflow.cn/account/ak",
+        gemini: "https://aistudio.google.com/apikey",
+      };
+      const visionBaseDefaults: Record<string, string> = {
+        openai: "https://api.openai.com/v1",
+        qwen: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        siliconflow: "https://api.siliconflow.cn/v1",
+        gemini: "https://generativelanguage.googleapis.com/v1beta/openai",
+      };
+      const visionPresets: Record<string, Array<{ id: string; label: string }>> = {
+        openai: [
+          { id: "gpt-4.1-mini", label: "GPT-4.1 mini (推荐)" },
+          { id: "gpt-4.1", label: "GPT-4.1" },
+          { id: "gpt-4o", label: "GPT-4o" },
+          { id: "gpt-5.4-mini", label: "GPT-5.4 mini" },
+        ],
+        qwen: [
+          { id: "qwen3-vl-plus", label: "Qwen3 VL Plus (推荐)" },
+          { id: "qwen3-vl-flash", label: "Qwen3 VL Flash" },
+          { id: "qwen-vl-max", label: "Qwen VL Max" },
+        ],
+        siliconflow: [
+          { id: "Qwen/Qwen3-VL-32B-Instruct", label: "Qwen3 VL 32B Instruct (推荐)" },
+          { id: "Qwen/Qwen3-VL-8B-Instruct", label: "Qwen3 VL 8B Instruct" },
+        ],
+        gemini: [
+          { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (推荐)" },
+          { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
+          { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite" },
+        ],
+      };
+
+      const vKeySetting = new Setting(containerEl)
+        .setName("Vision API Key")
+        .addText((tx) => {
+          tx.inputEl.type = "password";
+          tx
+            .setPlaceholder("sk-... / AIza...")
+            .setValue(s.visionApiKey)
+            .onChange(async (v) => {
+              s.visionApiKey = v.trim();
+              await this.store.save();
+            });
+        });
+      if (visionKeyUrls[s.visionProvider]) {
+        vKeySetting.addButton((b) =>
+          b
+            .setButtonText(zh ? "获取 Key ↗" : "Get Key ↗")
+            .onClick(() => window.open(visionKeyUrls[s.visionProvider], "_blank", "noopener"))
+        );
+      }
+
+      const vPresets = visionPresets[s.visionProvider] ?? [];
+      if (vPresets.length > 0) {
+        const curVModel = s.visionModel.trim() || vPresets[0].id;
+        const matchedV = vPresets.some((p) => p.id === curVModel);
+        new Setting(containerEl)
+          .setName(zh ? "识图模型预设" : "Vision model preset")
+          .addDropdown((d) => {
+            for (const p of vPresets) d.addOption(p.id, p.label);
+            d.addOption(CUSTOM_MODEL_VALUE, zh ? "自定义模型 ID…" : "Custom model ID…");
+            d.setValue(matchedV ? curVModel : CUSTOM_MODEL_VALUE).onChange(async (v) => {
+              if (v === CUSTOM_MODEL_VALUE) return;
+              s.visionModel = v;
+              await this.store.save();
+              this.display();
+            });
+          });
+      }
+
+      new Setting(containerEl)
+        .setName(zh ? "识图模型名称 (Model ID)" : "Vision model ID")
+        .addText((tx) =>
+          tx
+            .setPlaceholder(vPresets[0]?.id || "gpt-4.1-mini")
+            .setValue(s.visionModel)
+            .onChange(async (v) => {
+              s.visionModel = v.trim();
+              await this.store.save();
+            })
+        );
+
+      new Setting(containerEl)
+        .setName(zh ? "识图接口地址 (Base URL)" : "Vision Base URL")
+        .addText((tx) =>
+          tx
+            .setPlaceholder(visionBaseDefaults[s.visionProvider] || "https://api.openai.com/v1")
+            .setValue(s.visionBaseUrl)
+            .onChange(async (v) => {
+              s.visionBaseUrl = v.trim();
+              await this.store.save();
+            })
+        );
+    }
+
     // ---- Image Generation API ----
     new Setting(containerEl)
       .setName(zh ? "AI 生图 API（用于 Illustrate 配图解释）" : "Image Generation API (Illustrate)")
@@ -476,7 +630,7 @@ export class ScholiaSettingTab extends PluginSettingTab {
           .addOption("none", zh ? "未启用" : "Disabled")
           .addOption("openai", "OpenAI Images (DALL·E / gpt-image)")
           .addOption("siliconflow", "SiliconFlow / 硅基流动 (Kolors / FLUX)")
-          .addOption("gemini", "Google Gemini Imagen")
+          .addOption("gemini", "Google Gemini Images")
           .addOption("custom", zh ? "自定义 OpenAI 兼容 /images/generations" : "Custom /images/generations")
           .setValue(s.imageGenProvider)
           .onChange(async (v) => {
@@ -487,7 +641,31 @@ export class ScholiaSettingTab extends PluginSettingTab {
       );
 
     if (s.imageGenProvider !== "none") {
-      new Setting(containerEl)
+      const imgKeyUrls: Record<string, string> = {
+        openai: "https://platform.openai.com/api-keys",
+        siliconflow: "https://cloud.siliconflow.cn/account/ak",
+        gemini: "https://aistudio.google.com/apikey",
+      };
+      const imgPresets: Record<string, Array<{ id: string; label: string }>> = {
+        openai: [
+          { id: "gpt-image-1", label: "gpt-image-1 (推荐)" },
+          { id: "dall-e-3", label: "dall-e-3" },
+          { id: "dall-e-2", label: "dall-e-2" },
+        ],
+        siliconflow: [
+          { id: "Kwai-Kolors/Kolors", label: "Kwai-Kolors/Kolors (免费/推荐)" },
+          { id: "black-forest-labs/FLUX.1-schnell", label: "FLUX.1-schnell (极速)" },
+          { id: "black-forest-labs/FLUX.1-dev", label: "FLUX.1-dev" },
+        ],
+        gemini: [
+          { id: "gemini-3.1-flash-image-preview", label: "gemini-3.1-flash-image-preview (推荐)" },
+          { id: "gemini-2.5-flash-image", label: "gemini-2.5-flash-image" },
+          { id: "gemini-3-pro-image-preview", label: "gemini-3-pro-image-preview" },
+          { id: "imagen-4.0-generate-001", label: "imagen-4.0-generate-001" },
+        ],
+      };
+
+      const imgKeySetting = new Setting(containerEl)
         .setName("Image API Key")
         .addText((tx) => {
           tx.inputEl.type = "password";
@@ -499,6 +677,31 @@ export class ScholiaSettingTab extends PluginSettingTab {
               await this.store.save();
             });
         });
+      if (imgKeyUrls[s.imageGenProvider]) {
+        imgKeySetting.addButton((b) =>
+          b
+            .setButtonText(zh ? "获取 Key ↗" : "Get Key ↗")
+            .onClick(() => window.open(imgKeyUrls[s.imageGenProvider], "_blank", "noopener"))
+        );
+      }
+
+      const presets = imgPresets[s.imageGenProvider] ?? [];
+      if (presets.length > 0) {
+        const curImgModel = s.imageGenModel.trim() || presets[0].id;
+        const matchedImg = presets.some((p) => p.id === curImgModel);
+        new Setting(containerEl)
+          .setName(zh ? "生图模型预设" : "Image model preset")
+          .addDropdown((d) => {
+            for (const p of presets) d.addOption(p.id, p.label);
+            d.addOption(CUSTOM_MODEL_VALUE, zh ? "自定义模型 ID…" : "Custom model ID…");
+            d.setValue(matchedImg ? curImgModel : CUSTOM_MODEL_VALUE).onChange(async (v) => {
+              if (v === CUSTOM_MODEL_VALUE) return;
+              s.imageGenModel = v;
+              await this.store.save();
+              this.display();
+            });
+          });
+      }
 
       new Setting(containerEl)
         .setName(zh ? "生图模型名（可选）" : "Image model (optional)")
@@ -508,8 +711,8 @@ export class ScholiaSettingTab extends PluginSettingTab {
               s.imageGenProvider === "siliconflow"
                 ? "Kwai-Kolors/Kolors"
                 : s.imageGenProvider === "gemini"
-                ? "imagen-3.0-generate-002"
-                : "dall-e-3"
+                ? "gemini-3.1-flash-image-preview"
+                : "gpt-image-1"
             )
             .setValue(s.imageGenModel)
             .onChange(async (v) => {

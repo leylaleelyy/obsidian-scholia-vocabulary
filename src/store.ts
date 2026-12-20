@@ -24,7 +24,8 @@ import {
 
 export type WordWiseLevel = "A2" | "B1" | "B2" | "C1";
 export type WordWiseLang = "auto" | "native" | "english";
-export type WebSearchProvider = "none" | "tavily" | "exa" | "serper" | "custom";
+export type WebSearchProvider = "free" | "none" | "tavily" | "exa" | "serper" | "custom";
+export type VisionProvider = "shared" | "openai" | "qwen" | "siliconflow" | "gemini" | "custom";
 export type ImageGenProvider = "none" | "openai" | "gemini" | "siliconflow" | "custom";
 
 export interface WordWiseItem {
@@ -57,6 +58,11 @@ export interface PluginSettings {
   webSearchProvider: WebSearchProvider;
   webSearchApiKey: string;
   webSearchBaseUrl: string;
+  // Configurable Vision (for Explain Image)
+  visionProvider: VisionProvider;
+  visionApiKey: string;
+  visionBaseUrl: string;
+  visionModel: string;
   // Configurable Image Generation (for Illustrate / Ask)
   imageGenProvider: ImageGenProvider;
   imageGenApiKey: string;
@@ -83,9 +89,13 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   lensEnabled: true,
   glossLength: "normal",
   glossLanguage: "zh-CN",
-  webSearchProvider: "none",
+  webSearchProvider: "free",
   webSearchApiKey: "",
   webSearchBaseUrl: "",
+  visionProvider: "shared",
+  visionApiKey: "",
+  visionBaseUrl: "",
+  visionModel: "",
   imageGenProvider: "none",
   imageGenApiKey: "",
   imageGenBaseUrl: "",
@@ -125,6 +135,9 @@ export class VocabStore {
       ...(raw?.settings ?? {}),
       aiProfiles: { ...(raw?.settings?.aiProfiles ?? {}) },
     };
+    if (this.settings.webSearchProvider === "none" && !this.settings.webSearchApiKey) {
+      this.settings.webSearchProvider = "free";
+    }
     this.entries = Array.isArray(raw?.vocabulary) ? raw.vocabulary : [];
     this.wordWiseCache = raw?.wordWiseCache ?? {};
     this.glosses = raw?.glosses ?? {};
@@ -139,6 +152,39 @@ export class VocabStore {
       apiKey: s.aiApiKey,
       baseUrl: s.aiBaseUrl,
       model: s.aiModel,
+      nativeLanguage: s.nativeLanguage,
+    };
+  }
+
+  getVisionAIConfig(): AIConfig {
+    const s = this.settings;
+    if (s.visionProvider === "shared") {
+      return this.getAIConfig();
+    }
+    const defaultUrls: Record<string, string> = {
+      openai: "https://api.openai.com/v1",
+      qwen: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      siliconflow: "https://api.siliconflow.cn/v1",
+      gemini: "https://generativelanguage.googleapis.com/v1beta/openai",
+    };
+    const defaultModels: Record<string, string> = {
+      openai: "gpt-4.1-mini",
+      qwen: "qwen3-vl-plus",
+      siliconflow: "Qwen/Qwen3-VL-32B-Instruct",
+      gemini: "gemini-2.5-flash",
+    };
+    const mappedProvider: AIProvider =
+      s.visionProvider === "openai" ||
+      s.visionProvider === "qwen" ||
+      s.visionProvider === "siliconflow" ||
+      s.visionProvider === "gemini"
+        ? s.visionProvider
+        : "custom";
+    return {
+      provider: mappedProvider,
+      apiKey: s.visionApiKey,
+      baseUrl: s.visionBaseUrl.trim() || defaultUrls[s.visionProvider] || "",
+      model: s.visionModel.trim() || defaultModels[s.visionProvider] || "",
       nativeLanguage: s.nativeLanguage,
     };
   }

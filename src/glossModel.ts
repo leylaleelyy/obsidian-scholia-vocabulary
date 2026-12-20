@@ -3,6 +3,7 @@ import { Definition } from "./model";
 export type GlossAction =
   | "ask"
   | "explain"
+  | "explain_image"
   | "define"
   | "simplify"
   | "illustrate"
@@ -67,6 +68,7 @@ export interface GlossRecord {
   articlePath: string;
   action: GlossAction;
   quote?: string;
+  imageDataUrl?: string;
   fromPara?: number;
   toPara?: number;
   atPara?: number;

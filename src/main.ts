@@ -7,6 +7,7 @@ import {
   lookupBestDefinition,
 } from "./ai";
 import { SoundFX } from "./audio";
+import { shrinkImageElementForVision } from "./glossAi";
 import { GlossController } from "./glossController";
 import { GlossAction } from "./glossModel";
 import { GlossMarginView, VIEW_TYPE_GLOSS } from "./glossView";
@@ -28,6 +29,8 @@ export default class ScholiaVocabularyPlugin extends Plugin {
   private lensController!: LensController;
   private scanningWordWise = false;
   private updateScanStatusBar?: () => void;
+  private imgExplainPill: HTMLElement | null = null;
+  private imgExplainTarget: HTMLImageElement | null = null;
 
   async onload(): Promise<void> {
     this.store = new VocabStore(
@@ -209,44 +212,79 @@ export default class ScholiaVocabularyPlugin extends Plugin {
       },
     });
 
-    // Single-click on any Word Wise / highlighted word -> open or reuse a Dictionary GlossCard
+    // Single-click on any Word Wise / highlighted word or Scholia annotation -> open Gloss Margin card
     this.registerDomEvent(document, "click", (ev: MouseEvent) => {
       if (ev.defaultPrevented || ev.button !== 0) return;
       const sel = window.getSelection();
       if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
 
       const rawTarget = ev.target as HTMLElement | null;
-      const wordEl = rawTarget?.closest<HTMLElement>(
-        "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai"
-      );
-      if (!wordEl) return;
-
       const md = this.app.workspace.getActiveViewOfType(MarkdownView);
       if (!md?.file) return;
 
-      let word = "";
-      if (wordEl.tagName === "RUBY") {
-        wordEl.childNodes.forEach((n) => {
-          if (n.nodeType === Node.TEXT_NODE) word += n.nodeValue ?? "";
-        });
-        word = word.trim();
-      } else {
-        word = (wordEl.textContent ?? "").trim();
-      }
-      if (!word) word = (wordEl.dataset.svWord ?? "").trim();
-      if (!word) return;
+      const wordEl = rawTarget?.closest<HTMLElement>(
+        "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai"
+      );
+      if (wordEl) {
+        let word = "";
+        if (wordEl.tagName === "RUBY") {
+          wordEl.childNodes.forEach((n) => {
+            if (n.nodeType === Node.TEXT_NODE) word += n.nodeValue ?? "";
+          });
+          word = word.trim();
+        } else {
+          word = (wordEl.textContent ?? "").trim();
+        }
+        if (!word) word = (wordEl.dataset.svWord ?? "").trim();
+        if (!word) return;
 
-      const line =
-        md.getMode() === "source" ? md.editor.getCursor("from").line + 1 : undefined;
-      void this.openWordWiseDictionaryGloss(md.file.path, word, line);
+        const line =
+          md.getMode() === "source" ? md.editor.getCursor("from").line + 1 : undefined;
+        void this.openWordWiseDictionaryGloss(md.file.path, word, line);
+        return;
+      }
+
+      const annEl = rawTarget?.closest<HTMLElement>("span.sv-ann-hl");
+      const annId = annEl?.dataset.svAnnId;
+      if (annId) {
+        void (async () => {
+          const view = await this.activateGlossMarginView(md.file!.path);
+          this.glossController.setActiveId(annId);
+          view?.scrollToCard(annId);
+        })();
+      }
     });
 
-    // Editor context menu (right-click selected word or word under cursor)
+    // Editor context menu (right-click selected word/phrase or word under cursor)
     this.registerEvent(
       this.app.workspace.on("editor-menu", (menu, editor, view) => {
-        const target = this.getEditorWordContext(editor, view instanceof MarkdownView ? view : null);
-        if (!target || !target.word || target.word.length > 60) return;
+        const mdView = view instanceof MarkdownView ? view : null;
         const zh = this.store.settings.lang === "zh";
+        const selected = editor.getSelection().trim();
+        if (selected.length >= 2 && mdView?.file) {
+          const filePath = mdView.file.path;
+          const line = editor.getCursor("from").line + 1;
+          menu.addItem((item) => {
+            item
+              .setTitle(zh ? "🖍️ Scholia 高亮批注" : "🖍️ Scholia Highlight & Note")
+              .setIcon("highlighter")
+              .onClick(() => {
+                void (async () => {
+                  const gView = await this.activateGlossMarginView(filePath);
+                  const ann = await this.glossController.addOrToggleAnnotation(
+                    filePath,
+                    selected,
+                    "yellow",
+                    line
+                  );
+                  gView?.scrollToCard(ann.id);
+                })();
+              });
+          });
+        }
+
+        const target = this.getEditorWordContext(editor, mdView);
+        if (!target || !target.word || target.word.length > 60) return;
 
         menu.addItem((item) => {
           item
@@ -263,9 +301,29 @@ export default class ScholiaVocabularyPlugin extends Plugin {
       })
     );
 
-    // Reading view (Preview mode) right-click menu
+    // Reading view & Live Preview image context menu + Reading view word right-click menu
     this.registerDomEvent(document, "contextmenu", (ev: MouseEvent) => {
       const el = ev.target as HTMLElement | null;
+      const imgEl = el?.closest<HTMLImageElement>("img:not(.sv-g-image)");
+      if (imgEl && imgEl.closest(".markdown-preview-view, .cm-editor")) {
+        const md = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (md?.file) {
+          ev.preventDefault();
+          const zh = this.store.settings.lang === "zh";
+          const menu = new Menu();
+          menu.addItem((item) => {
+            item
+              .setTitle(zh ? "🖼️ Scholia 解释图片" : "🖼️ Scholia Explain Image")
+              .setIcon("sparkles")
+              .onClick(() => {
+                void this.explainNoteImage(imgEl, md.file!.path);
+              });
+          });
+          menu.showAtMouseEvent(ev);
+          return;
+        }
+      }
+
       if (!el?.closest(".markdown-preview-view")) return;
       const target = this.getReadingViewWordContext(ev);
       if (!target || !target.word || target.word.length > 60) return;
@@ -301,6 +359,32 @@ export default class ScholiaVocabularyPlugin extends Plugin {
       }
 
       menu.showAtMouseEvent(ev);
+    });
+
+    // Hover (desktop) or tap (iPad/mobile) on note images -> show floating "Explain Image" pill
+    this.registerDomEvent(document, "pointerover", (ev: PointerEvent) => {
+      if (ev.pointerType !== "mouse") return;
+      const imgEl = (ev.target as HTMLElement | null)?.closest<HTMLImageElement>(
+        ".markdown-preview-view img:not(.sv-g-image), .cm-editor img:not(.sv-g-image)"
+      );
+      if (imgEl) {
+        this.showImageExplainPill(imgEl);
+      } else if (!(ev.target as HTMLElement | null)?.closest(".sv-img-explain-pill")) {
+        this.hideImageExplainPill();
+      }
+    });
+
+    this.registerDomEvent(document, "click", (ev: MouseEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest(".sv-img-explain-pill")) return;
+      const imgEl = target?.closest<HTMLImageElement>(
+        ".markdown-preview-view img:not(.sv-g-image), .cm-editor img:not(.sv-g-image)"
+      );
+      if (imgEl) {
+        this.showImageExplainPill(imgEl);
+      } else {
+        this.hideImageExplainPill();
+      }
     });
 
     // Highlight saved words + Word Wise in both Live Preview / Source Editor and Reading View
@@ -636,6 +720,102 @@ export default class ScholiaVocabularyPlugin extends Plugin {
 
   async onunload(): Promise<void> {
     this.lensController?.destroy();
+    this.hideImageExplainPill();
+  }
+
+  private showImageExplainPill(imgEl: HTMLImageElement): void {
+    const md = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!md?.file) return;
+    const rect = imgEl.getBoundingClientRect();
+    if (rect.width < 48 || rect.height < 48) return;
+
+    this.imgExplainTarget = imgEl;
+    const zh = this.store.settings.lang === "zh";
+    if (!this.imgExplainPill) {
+      const btn = document.body.createEl("button", {
+        cls: "sv-img-explain-pill",
+        text: zh ? "✨ 解释图片" : "✨ Explain image",
+        attr: { type: "button" },
+      });
+      btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const target = this.imgExplainTarget;
+        const activeMd = this.app.workspace.getActiveViewOfType(MarkdownView);
+        this.hideImageExplainPill();
+        if (target && activeMd?.file) {
+          void this.explainNoteImage(target, activeMd.file.path);
+        }
+      });
+      this.imgExplainPill = btn;
+    } else {
+      this.imgExplainPill.setText(zh ? "✨ 解释图片" : "✨ Explain image");
+    }
+
+    const pill = this.imgExplainPill;
+    pill.style.display = "inline-flex";
+    const pw = pill.offsetWidth || 96;
+    const top = Math.max(8, rect.top + 8);
+    const left = Math.max(8, Math.min(window.innerWidth - pw - 8, rect.right - pw - 8));
+    pill.style.top = `${top}px`;
+    pill.style.left = `${left}px`;
+  }
+
+  private hideImageExplainPill(): void {
+    if (this.imgExplainPill) {
+      this.imgExplainPill.remove();
+      this.imgExplainPill = null;
+    }
+    this.imgExplainTarget = null;
+  }
+
+  private async findImageLineInNote(imgEl: HTMLImageElement, articlePath: string): Promise<number | undefined> {
+    const file = this.app.vault.getAbstractFileByPath(articlePath);
+    if (!(file instanceof TFile)) return undefined;
+    const raw = await this.app.vault.cachedRead(file);
+    const lines = raw.split("\n");
+    const alt = (imgEl.getAttribute("alt") || imgEl.alt || "").trim();
+    const embedPath = imgEl.closest<HTMLElement>("[src], [data-path]")?.getAttribute("data-path")?.trim() || "";
+    const srcAttr = imgEl.getAttribute("src") || imgEl.src || "";
+    const fileName = (() => {
+      try {
+        const clean = (embedPath || srcAttr).split("?")[0].split("#")[0];
+        return decodeURIComponent(clean.split("/").pop() || "");
+      } catch {
+        return "";
+      }
+    })();
+
+    const needles = [srcAttr, embedPath, fileName, alt].filter((s) => s && s.length >= 3);
+    for (const needle of needles) {
+      const idx = lines.findIndex((l) => l.includes(needle));
+      if (idx >= 0) return idx + 1;
+    }
+    return undefined;
+  }
+
+  private async explainNoteImage(imgEl: HTMLImageElement, articlePath: string): Promise<void> {
+    const zh = this.store.settings.lang === "zh";
+    const notice = new Notice(zh ? "正在读取图片并用 AI 解析…" : "Reading image for AI explanation…", 0);
+    try {
+      const [imageDataUrl, line] = await Promise.all([
+        shrinkImageElementForVision(imgEl),
+        this.findImageLineInNote(imgEl, articlePath),
+      ]);
+      notice.hide();
+      await this.activateGlossMarginView(articlePath);
+      await this.glossController.createAndRunGloss({
+        articlePath,
+        action: "explain_image",
+        imageDataUrl,
+        quote: imgEl.alt?.trim() || undefined,
+        line,
+      });
+    } catch (err) {
+      notice.hide();
+      new Notice(err instanceof Error ? err.message : String(err));
+    }
   }
 
   async activateVocabView(): Promise<void> {

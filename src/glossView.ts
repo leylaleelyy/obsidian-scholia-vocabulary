@@ -91,6 +91,15 @@ export class GlossMarginView extends ItemView {
     this.composerInput?.focus();
   }
 
+  scrollToCard(id: string): void {
+    requestAnimationFrame(() => {
+      const card = this.contentEl.querySelector<HTMLElement>(
+        `[data-gloss-id="${id}"], [data-note-id="${id}"]`
+      );
+      card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  }
+
   triggerBrief(): void {
     if (!this.currentPath) return;
     this.briefExpanded = true;
@@ -155,7 +164,8 @@ export class GlossMarginView extends ItemView {
 
   render(): void {
     const root = this.contentEl;
-    // Preserve composer text & focus across streaming re-renders
+    // Preserve scroll position, composer text & focus across re-renders
+    const prevStageScroll = root.querySelector<HTMLElement>(".sv-gm-stage")?.scrollTop ?? 0;
     const prevComposerVal = this.composerInput?.value ?? "";
     const composerFocused = document.activeElement === this.composerInput;
     const activeEl = document.activeElement as HTMLElement | null;
@@ -163,6 +173,12 @@ export class GlossMarginView extends ItemView {
       ? activeEl.closest<HTMLElement>("[data-gloss-id]")?.dataset.glossId
       : undefined;
     const focusedFollowupVal = focusedFollowupId ? (activeEl as HTMLInputElement).value : "";
+    const focusedNoteId = activeEl?.classList.contains("sv-note-textarea")
+      ? activeEl.closest<HTMLElement>("[data-note-id]")?.dataset.noteId
+      : undefined;
+    const focusedNoteVal = focusedNoteId ? (activeEl as HTMLTextAreaElement).value : "";
+    const focusedNoteSelStart = focusedNoteId ? (activeEl as HTMLTextAreaElement).selectionStart : null;
+    const focusedNoteSelEnd = focusedNoteId ? (activeEl as HTMLTextAreaElement).selectionEnd : null;
 
     root.empty();
     root.addClass("sv-gloss-root");
@@ -314,6 +330,11 @@ export class GlossMarginView extends ItemView {
                 void this.store.upsertGloss(g, true);
               }
               this.controller.setActiveId(g.id);
+              void this.controller.jumpToParagraph(
+                this.currentPath,
+                g.fromPara ?? g.atPara,
+                g.quote
+              );
             },
             onCollapse: () => {
               g.collapsed = true;
@@ -322,7 +343,7 @@ export class GlossMarginView extends ItemView {
               }
               void this.store.upsertGloss(g);
             },
-            onJumpPara: (p) => void this.controller.jumpToParagraph(this.currentPath, p),
+            onJumpPara: (p) => void this.controller.jumpToParagraph(this.currentPath, p, g.quote),
             onFollowUp: (q, opts) => void this.controller.followUp(g, q, opts),
             onRetry: () => void this.controller.retry(g),
             onStop: () => this.controller.stop(g.id),
@@ -342,8 +363,11 @@ export class GlossMarginView extends ItemView {
           const ann = item.data;
           renderNoteCard(list, ann, this.store, {
             isActive: this.controller.getActiveId() === ann.id,
-            onActivate: () => this.controller.setActiveId(ann.id),
-            onJumpPara: (p) => void this.controller.jumpToParagraph(this.currentPath, p),
+            onActivate: () => {
+              this.controller.setActiveId(ann.id);
+              void this.controller.jumpToParagraph(this.currentPath, ann.para, ann.quote);
+            },
+            onJumpPara: (p) => void this.controller.jumpToParagraph(this.currentPath, p, ann.quote),
             onChangeColor: (c) => {
               ann.color = c;
               ann.updatedAt = Date.now();
@@ -438,6 +462,10 @@ export class GlossMarginView extends ItemView {
       });
     });
 
+    if (prevStageScroll > 0) {
+      stage.scrollTop = prevStageScroll;
+    }
+
     if (composerFocused) {
       input.focus();
     } else if (focusedFollowupId) {
@@ -447,6 +475,17 @@ export class GlossMarginView extends ItemView {
       if (targetInput) {
         targetInput.value = focusedFollowupVal;
         targetInput.focus();
+      }
+    } else if (focusedNoteId) {
+      const targetTa = root.querySelector<HTMLTextAreaElement>(
+        `[data-note-id="${focusedNoteId}"] .sv-note-textarea`
+      );
+      if (targetTa) {
+        targetTa.value = focusedNoteVal;
+        targetTa.focus();
+        if (focusedNoteSelStart !== null && focusedNoteSelEnd !== null) {
+          targetTa.setSelectionRange(focusedNoteSelStart, focusedNoteSelEnd);
+        }
       }
     }
   }

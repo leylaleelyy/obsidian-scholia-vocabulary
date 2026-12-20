@@ -47,7 +47,12 @@ export class LensController {
       if (pe.pointerType) this.lastPointerType = pe.pointerType;
       const target = ev.target as HTMLElement | null;
       this.mouseDownInside = Boolean(this.el && target && this.el.contains(target));
-      if (!this.mouseDownInside) {
+      if (this.mouseDownInside) {
+        if (this.selTimer !== null) {
+          window.clearTimeout(this.selTimer);
+          this.selTimer = null;
+        }
+      } else {
         this.moreOpen = false;
         this.hide();
       }

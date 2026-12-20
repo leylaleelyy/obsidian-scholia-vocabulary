@@ -132,13 +132,15 @@ function renderInline(
 }
 
 function extractGist(text: string): string {
-  const marked = text.match(/==(.+?)==/);
-  if (marked?.[1]) {
-    return marked[1].replace(/\[¶\d+\]/g, "").trim();
+  const marked = [...text.matchAll(/==(.+?)==/g)].map((m) => m[1].replace(/\[¶\d+\]/g, "").trim()).filter(Boolean);
+  if (marked.length > 0) {
+    const joined = marked.join(" · ");
+    return joined.slice(0, 180) + (joined.length > 180 ? "…" : "");
   }
-  const clean = text.replace(/\[¶\d+\]/g, "").replace(/\*\*|\*/g, "").trim();
-  const firstSentence = clean.split(/(?<=[。！？.!?])\s*/)[0] ?? clean;
-  return firstSentence.slice(0, 110) + (firstSentence.length > 110 ? "…" : "");
+  const clean = text.replace(/\[¶\d+\]/g, "").replace(/\*\*|\*|`/g, "").replace(/\s+/g, " ").trim();
+  const sentences = clean.split(/(?<=[。！？.!?])\s*/).filter(Boolean);
+  const picked = sentences.slice(0, 2).join(" ") || clean;
+  return picked.slice(0, 180) + (picked.length > 180 ? "…" : "");
 }
 
 export function renderGlossCard(
@@ -160,47 +162,70 @@ export function renderGlossCard(
   const para = record.fromPara ?? record.atPara;
 
   if (record.collapsed) {
-    const top = card.createDiv({ cls: "sv-g-collapsed-top" });
-    top.createSpan({ cls: "sv-g-action-tag", text: actionLabel });
+    const head = card.createDiv({ cls: "sv-g-collapsed-head" });
+    const titleEl = head.createDiv({ cls: "sv-g-collapsed-title" });
+    if (record.action === "define") {
+      const wordText = record.definition?.word || record.quote?.trim() || actionLabel;
+      const posText = record.definition?.partOfSpeech ? ` · ${record.definition.partOfSpeech}` : "";
+      const ipaText = record.definition?.pronunciation ? ` ${record.definition.pronunciation}` : "";
+      titleEl.createSpan({ cls: "sv-g-action-tag", text: wordText });
+      if (posText || ipaText) {
+        titleEl.createSpan({ cls: "sv-g-collapsed-quote-inline", text: `${posText}${ipaText}` });
+      }
+    } else if (record.question?.trim()) {
+      titleEl.createSpan({ cls: "sv-g-action-tag", text: record.question.trim() });
+    } else {
+      titleEl.createSpan({ cls: "sv-g-action-tag", text: actionLabel });
+      if (record.quote?.trim()) {
+        const q = record.quote.trim().slice(0, 64) + (record.quote.trim().length > 64 ? "…" : "");
+        titleEl.createSpan({ cls: "sv-g-collapsed-quote-inline", text: ` “${q}”` });
+      }
+    }
+
+    const meta = head.createDiv({ cls: "sv-g-collapsed-meta" });
+    const thumbUrl = record.imageDataUrl || firstAssistant?.images?.[0]?.dataUrl;
+    if (thumbUrl) {
+      const ic = meta.createSpan({ cls: "sv-g-img-badge" });
+      setIcon(ic, "image");
+    }
+    if (followUpCount > 0) {
+      meta.createSpan({ cls: "sv-g-follow-badge", text: `+${followUpCount}` });
+    }
     if (para) {
-      const cite = top.createEl("button", {
+      const cite = meta.createEl("button", {
         cls: "cite",
         text: `¶${para}`,
-        attr: { type: "button" },
+        attr: { type: "button", title: zh ? "跳回原文段落" : "Jump to paragraph" },
       });
       cite.addEventListener("click", (e) => {
         e.stopPropagation();
         cb.onJumpPara(para);
       });
     }
-    if (followUpCount > 0) {
-      top.createSpan({ cls: "sv-g-follow-badge", text: `+${followUpCount}` });
-    }
-    if (firstAssistant?.images?.length) {
-      const ic = top.createSpan({ cls: "sv-g-img-badge" });
-      setIcon(ic, "image");
-    }
-
-    const previewTitle =
-      record.question?.trim() ||
-      (record.quote ? `«${record.quote.trim().slice(0, 72)}${record.quote.length > 72 ? "…" : ""}»` : actionLabel);
-    card.createDiv({ cls: "sv-g-collapsed-title", text: previewTitle });
 
     if (record.definition) {
       const d = record.definition;
-      card.createDiv({
-        cls: "sv-g-collapsed-gist",
-        text: `${d.word}${d.partOfSpeech ? ` (${d.partOfSpeech})` : ""} — ${d.native || d.english}`,
-      });
+      if (d.native) card.createDiv({ cls: "sv-g-collapsed-gist", text: d.native });
+      if (d.english) card.createDiv({ cls: "sv-g-collapsed-dict-en", text: d.english });
     } else if (record.analysis) {
-      card.createDiv({
-        cls: "sv-g-collapsed-gist",
-        text: record.analysis.translation || record.analysis.simplified,
-      });
+      if (record.analysis.translation) {
+        card.createDiv({ cls: "sv-g-collapsed-gist", text: record.analysis.translation });
+      }
+      if (record.analysis.simplified) {
+        card.createDiv({ cls: "sv-g-collapsed-dict-en", text: record.analysis.simplified });
+      }
     } else if (firstAssistant?.loading && !firstAssistant.text) {
       card.createDiv({ cls: "sv-g-collapsed-gist", text: zh ? "正在生成…" : "Writing…" });
     } else if (firstAssistant?.text) {
       card.createDiv({ cls: "sv-g-collapsed-gist", text: extractGist(firstAssistant.text) });
+    }
+
+    if (thumbUrl) {
+      const tw = card.createDiv({ cls: "sv-g-collapsed-thumb-wrap" });
+      tw.createEl("img", {
+        cls: "sv-g-collapsed-thumb",
+        attr: { src: thumbUrl, alt: record.quote ?? actionLabel },
+      });
     }
 
     card.addEventListener("click", () => cb.onActivate());
@@ -238,8 +263,31 @@ export function renderGlossCard(
     cb.onCollapse();
   });
 
+  if (record.imageDataUrl) {
+    const fig = card.createDiv({ cls: "sv-g-image-wrap" });
+    const imgEl = fig.createEl("img", {
+      cls: "sv-g-image",
+      attr: { src: record.imageDataUrl, alt: record.quote ?? "Note image" },
+    });
+    if (para) {
+      imgEl.style.cursor = "pointer";
+      imgEl.setAttr("title", zh ? `点击跳回原文 ¶${para}` : `Jump to source ¶${para}`);
+      fig.addEventListener("click", (e) => {
+        e.stopPropagation();
+        cb.onJumpPara(para);
+      });
+    }
+  }
   if (record.quote) {
-    card.createDiv({ cls: "sv-g-quote", text: record.quote.trim() });
+    const qEl = card.createDiv({ cls: "sv-g-quote", text: record.quote.trim() });
+    if (para) {
+      qEl.style.cursor = "pointer";
+      qEl.setAttr("title", zh ? `点击跳回原文 ¶${para}` : `Jump to source ¶${para}`);
+      qEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        cb.onJumpPara(para);
+      });
+    }
   }
   if (record.question) {
     card.createDiv({ cls: "sv-g-question", text: record.question.trim() });
@@ -272,7 +320,7 @@ export function renderGlossCard(
   });
 
   // Related quick-switch actions (Explain / Dictionary / Analyze / Illustrate)
-  if (record.quote) {
+  if (record.quote && record.action !== "explain_image") {
     const related = card.createDiv({ cls: "related-reading-actions" });
     const switchers: GlossAction[] = ["explain", "define", "simplify", "illustrate"];
     for (const act of switchers) {
@@ -431,9 +479,40 @@ function renderTurnBody(
   if (turn.images?.length) {
     for (const img of turn.images) {
       const fig = wrap.createDiv({ cls: "sv-g-image-wrap" });
-      fig.createEl("img", {
+      const el = fig.createEl("img", {
         cls: "sv-g-image",
-        attr: { src: img.dataUrl, alt: img.prompt },
+        attr: {
+          src: img.dataUrl,
+          alt: img.prompt,
+          title: zh ? "点击放大查看" : "Click to enlarge",
+        },
+      });
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openImageLightbox(img.dataUrl, img.prompt, zh);
+      });
+
+      const actions = fig.createDiv({ cls: "sv-g-image-actions" });
+      const copyBtn = actions.createEl("button", {
+        cls: "sv-g-image-btn",
+        attr: { type: "button", title: zh ? "复制图片" : "Copy image" },
+      });
+      setIcon(copyBtn.createSpan({ cls: "sv-g-image-btn-ico" }), "copy");
+      copyBtn.createSpan({ text: zh ? "复制" : "Copy" });
+      copyBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void copyImageToClipboard(img.dataUrl, zh);
+      });
+
+      const saveBtn = actions.createEl("button", {
+        cls: "sv-g-image-btn",
+        attr: { type: "button", title: zh ? "保存图片" : "Save image" },
+      });
+      setIcon(saveBtn.createSpan({ cls: "sv-g-image-btn-ico" }), "download");
+      saveBtn.createSpan({ text: zh ? "保存" : "Save" });
+      saveBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void saveImageFile(img.dataUrl, zh);
       });
     }
   }
@@ -678,13 +757,174 @@ export function renderNoteCard(
     },
   });
   ta.value = ann.note ?? "";
+  ta.addEventListener("pointerdown", (e) => e.stopPropagation());
+  ta.addEventListener("click", (e) => e.stopPropagation());
   ta.addEventListener("blur", () => {
     const next = ta.value.trim();
     if (next !== (ann.note ?? "").trim()) {
-      cb.onUpdateNote(next);
+      // Defer slightly so tapping a card button (color/delete) completes click before re-render
+      window.setTimeout(() => cb.onUpdateNote(next), 120);
     }
   });
 
-  card.addEventListener("click", () => cb.onActivate());
+  card.addEventListener("click", (e) => {
+    if ((e.target as HTMLElement)?.closest("button, a, input, textarea")) return;
+    cb.onActivate();
+  });
   return card;
+}
+
+async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
+  const res = await fetch(dataUrl);
+  return await res.blob();
+}
+
+async function imageToPngBlob(dataUrl: string): Promise<Blob> {
+  if (/^data:image\/png/i.test(dataUrl)) {
+    return dataUrlToBlob(dataUrl);
+  }
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error("Image load failed"));
+    img.src = dataUrl;
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth || img.width;
+  canvas.height = img.naturalHeight || img.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas unavailable");
+  ctx.drawImage(img, 0, 0);
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error("PNG encode failed"))),
+      "image/png"
+    );
+  });
+}
+
+async function copyImageToClipboard(dataUrl: string, zh: boolean): Promise<void> {
+  try {
+    if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+      throw new Error("ClipboardItem unsupported");
+    }
+    const pngBlob = await imageToPngBlob(dataUrl);
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+    new Notice(zh ? "图片已复制到剪贴板" : "Image copied to clipboard");
+  } catch {
+    new Notice(
+      zh ? "当前环境不支持直接复制图片，请点击「保存」" : "Copy not supported here; use Save instead"
+    );
+  }
+}
+
+async function saveImageFile(dataUrl: string, zh: boolean): Promise<void> {
+  try {
+    const blob = await dataUrlToBlob(dataUrl);
+    const ext = blob.type.includes("png") ? "png" : blob.type.includes("webp") ? "webp" : "jpg";
+    const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+    const filename = `scholia-diagram-${stamp}.${ext}`;
+    const file = new File([blob], filename, { type: blob.type || "image/jpeg" });
+
+    const isMobile = document.body.classList.contains("is-mobile");
+    if (isMobile && typeof navigator.share === "function" && navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: filename });
+      return;
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    new Notice(zh ? `已保存 ${filename}` : `Saved ${filename}`);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") return;
+    new Notice(zh ? "保存图片失败" : "Failed to save image");
+  }
+}
+
+function openImageLightbox(src: string, alt: string, zh: boolean): void {
+  const existing = document.querySelector(".sv-g-lightbox");
+  if (existing) existing.remove();
+
+  const overlay = document.createElement("div");
+  overlay.className = "sv-g-lightbox";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "sv-g-lightbox-toolbar";
+
+  const copyBtn = document.createElement("button");
+  copyBtn.className = "sv-g-lightbox-action";
+  copyBtn.type = "button";
+  setIcon(copyBtn, "copy");
+  copyBtn.createSpan({ text: zh ? "复制" : "Copy" });
+  copyBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    void copyImageToClipboard(src, zh);
+  });
+
+  const saveBtn = document.createElement("button");
+  saveBtn.className = "sv-g-lightbox-action";
+  saveBtn.type = "button";
+  setIcon(saveBtn, "download");
+  saveBtn.createSpan({ text: zh ? "保存" : "Save" });
+  saveBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    void saveImageFile(src, zh);
+  });
+
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "sv-g-lightbox-close";
+  closeBtn.type = "button";
+  closeBtn.setAttribute("aria-label", zh ? "关闭大图" : "Close preview");
+  closeBtn.textContent = "×";
+
+  toolbar.appendChild(copyBtn);
+  toolbar.appendChild(saveBtn);
+  toolbar.appendChild(closeBtn);
+
+  const frame = document.createElement("div");
+  frame.className = "sv-g-lightbox-frame";
+
+  const img = document.createElement("img");
+  img.className = "sv-g-lightbox-img";
+  img.src = src;
+  img.alt = alt || "";
+
+  let zoomed = false;
+  img.addEventListener("click", (e) => {
+    e.stopPropagation();
+    zoomed = !zoomed;
+    overlay.classList.toggle("is-zoomed", zoomed);
+  });
+
+  frame.appendChild(img);
+  overlay.appendChild(toolbar);
+  overlay.appendChild(frame);
+
+  const close = () => {
+    window.removeEventListener("keydown", onKey);
+    overlay.remove();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+    }
+  };
+  window.addEventListener("keydown", onKey);
+  closeBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    close();
+  });
+  overlay.addEventListener("click", close);
+
+  document.body.appendChild(overlay);
 }

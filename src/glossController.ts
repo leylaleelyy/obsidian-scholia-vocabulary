@@ -31,6 +31,7 @@ export interface CreateGlossInput {
   articlePath: string;
   action: GlossAction;
   quote?: string;
+  imageDataUrl?: string;
   question?: string;
   line?: number;
   fromPara?: number;
@@ -110,6 +111,7 @@ export class GlossController {
       articlePath: input.articlePath,
       action: input.action,
       ...(input.quote ? { quote: input.quote } : {}),
+      ...(input.imageDataUrl ? { imageDataUrl: input.imageDataUrl } : {}),
       ...(fromPara ? { fromPara } : {}),
       ...(input.atPara ? { atPara: input.atPara } : {}),
       ...(input.question ? { question: input.question } : {}),
@@ -209,7 +211,9 @@ export class GlossController {
     this.emit();
 
     const s = this.store.settings;
-    const config = this.store.getAIConfig();
+    const config = record.imageDataUrl
+      ? this.store.getVisionAIConfig()
+      : this.store.getAIConfig();
     const isFirstTurn = record.turns.length === 1;
 
     try {
@@ -283,9 +287,13 @@ export class GlossController {
         }
       }
 
-      // Direct image generation fallback if action === "illustrate" or opts.illustrate
+      // Only attach image tool when explicitly requested or when user's question asks for a diagram (saves ~250 tokens/turn)
       const wantImage = record.action === "illustrate" || Boolean(opts?.illustrate);
-      const illustrateTool = wantImage && isImageGenConfigured(s) ? "force" : isImageGenConfigured(s) ? "auto" : "off";
+      const asksForVisual = /配图|画图|图解|画个|示意图|流程图|架构图|diagram|chart|illustrat|visual/i.test(
+        record.question ?? ""
+      );
+      const illustrateTool =
+        !isImageGenConfigured(s) ? "off" : wantImage ? "force" : asksForVisual ? "auto" : "off";
 
       const messages = buildGlossMessages(
         doc,
@@ -306,6 +314,17 @@ export class GlossController {
           illustrateTool,
         }
       );
+
+      // Attach image_url part to the first user message when explaining an image
+      if (record.imageDataUrl) {
+        const firstUser = messages.find((m) => m.role === "user");
+        if (firstUser && typeof firstUser.content === "string") {
+          firstUser.content = [
+            { type: "image_url", image_url: { url: record.imageDataUrl } },
+            { type: "text", text: firstUser.content },
+          ];
+        }
+      }
 
       let lastFlush = 0;
       const result = await streamGlossChat(messages, config, {
@@ -352,11 +371,11 @@ export class GlossController {
         turn.generatingImage = record.quote || record.question || "illustration";
         this.emit();
         try {
-          const imgPrompt = `Clean educational diagram or editorial illustration explaining: ${(
+          const imgPrompt = `信息丰富、结构完整的多模块分栏科普全景图解（含主标题、分栏小标题、精细图表与坐标轴/图例、手绘淡彩概念插图、步骤流程箭头及虚线引导注释），清晰解释以下内容的核心机制与关键数据：\n${(
             record.quote ||
             record.question ||
             result.text
-          ).slice(0, 300)}`;
+          ).slice(0, 500)}`;
           const img = await runImageGeneration(imgPrompt, s);
           turn.images = [img];
         } catch {
@@ -475,9 +494,14 @@ export class GlossController {
     return parseNoteParagraphs(content);
   }
 
-  async jumpToParagraph(articlePath: string, paraNum: number): Promise<void> {
+  async jumpToParagraph(articlePath: string, paraNum?: number, quote?: string): Promise<void> {
     const paras = await this.readNoteParagraphs(articlePath);
-    const target = paras.find((p) => p.n === paraNum) ?? paras[0];
+    if (paras.length === 0) return;
+
+    const resolvedPara =
+      (paraNum && paraNum > 0 ? paraNum : undefined) ??
+      findParaForLocation(paras, undefined, quote);
+    const target = (resolvedPara ? paras.find((p) => p.n === resolvedPara) : undefined) ?? paras[0];
     if (!target) return;
 
     const leaves = this.app.workspace.getLeavesOfType("markdown");
@@ -502,9 +526,34 @@ export class GlossController {
     const zeroLine = Math.max(0, target.line - 1);
     if (mdView.getMode() === "source") {
       mdView.editor.setCursor({ line: zeroLine, ch: 0 });
-      mdView.editor.scrollIntoView({ from: { line: zeroLine, ch: 0 }, to: { line: zeroLine, ch: 0 } }, true);
+      mdView.editor.scrollIntoView(
+        { from: { line: zeroLine, ch: 0 }, to: { line: zeroLine, ch: 0 } },
+        true
+      );
     } else {
       mdView.previewMode?.applyScroll(zeroLine);
+      // Also scroll matching DOM block in Reading View for exact visual centering
+      const container = mdView.previewMode?.containerEl;
+      const needle = (quote || target.text)
+        .replace(/[#>*_`\[\]]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 48)
+        .toLowerCase();
+      if (container && needle) {
+        const blocks = container.querySelectorAll<HTMLElement>(
+          ".markdown-preview-sizer p, .markdown-preview-sizer li, .markdown-preview-sizer blockquote, .markdown-preview-sizer h1, .markdown-preview-sizer h2, .markdown-preview-sizer h3, .markdown-preview-sizer h4"
+        );
+        for (const el of Array.from(blocks)) {
+          const txt = (el.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+          if (txt.includes(needle)) {
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            el.addClass("sv-jump-flash");
+            window.setTimeout(() => el.removeClass("sv-jump-flash"), 1400);
+            break;
+          }
+        }
+      }
     }
   }
 

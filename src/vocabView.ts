@@ -24,6 +24,7 @@ export class VocabItemView extends ItemView {
   private filter: VocabFilter = "all";
   private search = "";
   private limit = 60;
+  private activeWordId: string | null = null;
   private expandedSources = new Set<string>();
   private unsubscribe: (() => void) | null = null;
 
@@ -275,11 +276,15 @@ export class VocabItemView extends ItemView {
     now: number,
     t: ReturnType<typeof createTranslator>
   ): void {
-    const card = grid.createDiv({ cls: "sv-card sv-word-card" });
+    const isActive = this.activeWordId === entry.id;
+    const card = grid.createDiv({
+      cls: `sv-card sv-word-card${isActive ? " is-active" : ""}`,
+      attr: { "data-word-id": entry.id },
+    });
     const word = displayWord(entry);
     const d = entry.definition;
 
-    // Top row: word + audio + delete
+    // Top row: word + audio + practice + delete (matching GlossCard compact icon buttons)
     const top = card.createDiv({ cls: "sv-wc-top" });
     const titleGroup = top.createDiv({ cls: "sv-wc-title-group" });
     titleGroup.createSpan({ cls: "sv-wc-word", text: word });
@@ -289,20 +294,32 @@ export class VocabItemView extends ItemView {
     const topActions = top.createDiv({ cls: "sv-wc-actions" });
     const speakBtn = topActions.createEl("button", {
       cls: "sv-icon-btn",
-      attr: { "aria-label": "Speak" },
+      attr: { type: "button", "aria-label": "Speak", title: this.store.settings.lang === "zh" ? "朗读" : "Pronounce" },
     });
     setIcon(speakBtn, "volume-2");
-    speakBtn.addEventListener("click", () => {
+    speakBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       SoundFX.playTap();
       Speech.say(word, this.store.settings.accent, false);
     });
 
+    const practiceOneBtn = topActions.createEl("button", {
+      cls: "sv-icon-btn",
+      attr: { type: "button", "aria-label": "Practice", title: this.store.settings.lang === "zh" ? "练习此词" : "Practice word" },
+    });
+    setIcon(practiceOneBtn, "headphones");
+    practiceOneBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.startPractice([entry]);
+    });
+
     const delBtn = topActions.createEl("button", {
       cls: "sv-icon-btn sv-icon-danger",
-      attr: { "aria-label": "Delete" },
+      attr: { type: "button", "aria-label": "Delete", title: this.store.settings.lang === "zh" ? "删除" : "Delete" },
     });
-    setIcon(delBtn, "x");
-    delBtn.addEventListener("click", async () => {
+    setIcon(delBtn, "trash-2");
+    delBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
       await this.store.deleteWord(entry.id);
     });
 
@@ -343,21 +360,26 @@ export class VocabItemView extends ItemView {
           const label = s.title || s.articleId;
           const linkBtn = box.createEl("button", {
             cls: "sv-wc-source-link",
-            attr: { title: label, "aria-label": label },
+            attr: { type: "button", title: label, "aria-label": label },
           });
           linkBtn.createSpan({ cls: "sv-wc-source-title", text: label });
           linkBtn.createSpan({ cls: "sv-wc-source-arrow", text: "↗" });
-          linkBtn.addEventListener("click", () => void this.openSource(s));
+          linkBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            void this.openSource(s);
+          });
         }
       }
       if (entry.sources.length > 1) {
         const toggleBtn = srcWrap.createEl("button", {
           cls: "sv-btn sv-btn-text sv-btn-xs",
+          attr: { type: "button" },
           text: expanded
             ? t("vocab.fewerSources")
             : t("vocab.moreSources", { count: entry.sources.length - 1 }),
         });
-        toggleBtn.addEventListener("click", () => {
+        toggleBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
           if (expanded) this.expandedSources.delete(entry.id);
           else this.expandedSources.add(entry.id);
           this.render();
@@ -373,9 +395,13 @@ export class VocabItemView extends ItemView {
       const active = entry.status === s;
       const btn = statusRow.createEl("button", {
         cls: `sv-status-chip ${active ? `is-active sv-status-${s}` : ""}`,
+        attr: { type: "button" },
         text: t(`vocab.status.${s}`),
       });
-      btn.addEventListener("click", () => void this.store.setStatus(s, entry.id));
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void this.store.setStatus(s, entry.id);
+      });
     }
 
     const pct = Math.round(retention(entry, now) * 100);
@@ -396,6 +422,14 @@ export class VocabItemView extends ItemView {
     footer.createSpan({
       cls: `sv-memory-badge ${due ? "is-due" : "is-fresh"}`,
       text: `● ${badgeText}`,
+    });
+
+    card.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement)?.closest("button, a, input")) return;
+      this.activeWordId = this.activeWordId === entry.id ? null : entry.id;
+      grid.querySelectorAll(".sv-word-card").forEach((el) => {
+        el.toggleClass("is-active", (el as HTMLElement).dataset.wordId === this.activeWordId);
+      });
     });
   }
 }

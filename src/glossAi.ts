@@ -27,6 +27,7 @@ import { PluginSettings } from "./store";
 export const GLOSS_ACTIONS: Record<GlossAction, { label: string; labelZh: string; hint: string; hintZh: string }> = {
   ask: { label: "Ask", labelZh: "提问", hint: "Type any question about it", hintZh: "输入任何问题" },
   explain: { label: "Explain", labelZh: "解释", hint: "What it means here, and why it is here", hintZh: "语境含义与作用" },
+  explain_image: { label: "Explain image", labelZh: "解释图片", hint: "Explain this picture using AI vision", hintZh: "用 AI 视觉模型解释图片" },
   define: { label: "Dictionary", labelZh: "词典", hint: "Contextual dictionary · 语境词典", hintZh: "语境词典释义" },
   simplify: { label: "Analyze", labelZh: "精析", hint: "Sentence study · 简化、翻译与语法分析", hintZh: "简化、翻译与语法分析" },
   illustrate: { label: "Illustrate", labelZh: "配图", hint: "Explain with a generated diagram or picture", hintZh: "生成图解并解释" },
@@ -38,6 +39,7 @@ export const GLOSS_ACTIONS: Record<GlossAction, { label: string; labelZh: string
 export const ACTION_QUESTIONS: Record<GlossAction, string> = {
   ask: "Your question",
   explain: "What does this mean here?",
+  explain_image: "Explain what this picture shows and how it connects to the surrounding text.",
   define: "What does this word mean here?",
   simplify: "Analyze the language and structure of this selection.",
   illustrate: "Illustrate and explain this passage visually.",
@@ -70,9 +72,13 @@ export interface ThreadPayload {
   question?: string;
 }
 
+export type ChatContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
-  content: string;
+  content: string | ChatContentPart[];
   tool_call_id?: string;
   tool_calls?: Array<{
     id: string;
@@ -97,6 +103,8 @@ const LENGTHS: Record<GlossLength, string> = {
 const TASKS: Record<Exclude<GlossAction, "ask">, string> = {
   explain:
     "Explain what this passage means and what work it is doing at this point in the text. If it names a person, organisation, place or work, say who or what it is. If it uses archaic phrasing or a metaphor, unpack it; if it does not, do not mention it. 2 to 4 sentences.",
+  explain_image:
+    "Explain what this picture shows, what any labels, diagrams, or details mean, and how it connects to the surrounding text. 2 to 5 concise sentences.",
   define:
     "Define this as it is used here, in one or two sentences. Only if it is archaic, technical or used in an unusual sense, say so and give the plain modern equivalent. Never remark that a word is standard, common or not archaic.",
   simplify:
@@ -155,9 +163,9 @@ export function firstTurnPrompt(t: ThreadPayload): string {
 
 const TOOL_NOTE = `You can call web_search. Use it when the question turns on something the text does not explain: a specific person, organisation, place, work or event named in the selection, or anything that may have changed since the text was written. Do not use it for what the text says or for plain word meanings. If you use it, call it straight away, with no words before the call. Cite what a result says as [1], [2] and keep [¶n] for the text.`;
 
-const IMAGE_TOOL_AUTO = `You can also call generate_image to create an explanatory illustration or diagram. Use it when the reader asks for a picture, diagram, chart, or visual explanation, or when a visual diagram genuinely clarifies a complex spatial, structural, or conceptual idea. Do not generate an image for simple word definitions or straightforward text questions. If you call generate_image, call it straight away with no words before the call, then write your explanation referencing the illustration.`;
+const IMAGE_TOOL_AUTO = `Call generate_image only when the reader asks for a diagram/chart/visual. Design an information-rich multi-column panoramic explanatory diagram: specify Main Title, clear left-to-right or top-to-bottom column subheadings, precise charts/coordinate axes/legends, hand-drawn concept illustrations, step-flow arrows, and concise dashed-line callout annotations with exact quoted labels/numbers in the reader's language.`;
 
-const IMAGE_TOOL_FORCE = `The reader specifically asked for an illustrated explanation. Call generate_image straight away (with no preamble text before the tool call) to create one clear educational illustration or diagram for this question, then explain the answer clearly while referring to what the illustration shows.`;
+const IMAGE_TOOL_FORCE = `Call generate_image straight away (no preamble) to design an information-rich, well-structured multi-column panoramic explanatory diagram (in the reader's language). Specify: Main Title, 3-4 clear modules/columns with subheadings and directional flow, concrete charts/curves with axes & legends, hand-drawn concept illustrations, step arrows, and concise dashed-line callout notes with exact quoted labels & key numbers. Then explain concisely in text.`;
 
 export function webBlock(
   sources: WebSource[],
@@ -234,7 +242,9 @@ export function prepareDocPayload(title: string, allParas: DocParagraph[], focus
 // ---------- Configurable Web Search ----------
 
 export function isWebSearchConfigured(s: PluginSettings): boolean {
-  return s.webSearchProvider !== "none" && Boolean(s.webSearchApiKey.trim() || s.webSearchBaseUrl.trim());
+  if (s.webSearchProvider === "none") return false;
+  if (s.webSearchProvider === "free") return true;
+  return Boolean(s.webSearchApiKey.trim() || s.webSearchBaseUrl.trim());
 }
 
 export async function runWebSearch(
@@ -243,6 +253,10 @@ export async function runWebSearch(
 ): Promise<{ sources: WebSource[]; excerpts: string[] }> {
   const q = query.trim();
   if (!q || settings.webSearchProvider === "none") return { sources: [], excerpts: [] };
+
+  if (settings.webSearchProvider === "free") {
+    return runFreeWebSearch(q);
+  }
 
   const key = settings.webSearchApiKey.trim();
   const base = settings.webSearchBaseUrl.trim().replace(/\/+$/, "");
@@ -389,6 +403,120 @@ function safeHost(url: string): string {
   }
 }
 
+async function runFreeWebSearch(
+  q: string
+): Promise<{ sources: WebSource[]; excerpts: string[] }> {
+  const sources: WebSource[] = [];
+  const excerpts: string[] = [];
+  const seen = new Set<string>();
+  const add = (title: string, url: string, excerpt: string) => {
+    if (!url || seen.has(url) || sources.length >= 5) return;
+    seen.add(url);
+    sources.push({ n: sources.length + 1, title: title || url, site: safeHost(url), url });
+    excerpts.push(excerpt.replace(/<[^>]+>/g, "").trim().slice(0, 500));
+  };
+
+  const hasCJK = /[\u4e00-\u9fff]/.test(q);
+  const wikiHost = hasCJK ? "zh.wikipedia.org" : "en.wikipedia.org";
+  const wikiUrl = `https://${wikiHost}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+    q
+  )}&format=json&srlimit=3&utf8=1`;
+  const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(
+    q
+  )}&format=json&no_html=1&skip_disambig=1`;
+
+  const [wikiRes, ddgRes] = await Promise.allSettled([
+    requestUrl({ url: wikiUrl, method: "GET", throw: false }),
+    requestUrl({ url: ddgUrl, method: "GET", throw: false }),
+  ]);
+
+  if (ddgRes.status === "fulfilled" && ddgRes.value.status >= 200 && ddgRes.value.status < 300) {
+    const d = ddgRes.value.json as Record<string, unknown> | undefined;
+    if (d?.AbstractText && d?.AbstractURL) {
+      add(String(d.Heading || q), String(d.AbstractURL), String(d.AbstractText));
+    }
+    const related = Array.isArray(d?.RelatedTopics) ? d.RelatedTopics : [];
+    for (const item of related) {
+      const rec = item as Record<string, unknown>;
+      if (rec.FirstURL && rec.Text) {
+        add(String(rec.Text).split(" - ")[0] ?? q, String(rec.FirstURL), String(rec.Text));
+      }
+    }
+  }
+
+  if (wikiRes.status === "fulfilled" && wikiRes.value.status >= 200 && wikiRes.value.status < 300) {
+    const hits = (wikiRes.value.json?.query?.search ?? []) as Array<Record<string, unknown>>;
+    for (const h of hits) {
+      const title = String(h.title ?? "");
+      if (!title) continue;
+      const pageUrl = `https://${wikiHost}/wiki/${encodeURIComponent(title.replace(/\s+/g, "_"))}`;
+      add(title, pageUrl, String(h.snippet ?? ""));
+    }
+  }
+
+  return { sources, excerpts };
+}
+
+export async function shrinkImageElementForVision(imgEl: HTMLImageElement): Promise<string> {
+  const MAX_EDGE = 1280;
+  const drawToJpeg = (img: HTMLImageElement): string => {
+    const longest = Math.max(img.naturalWidth, img.naturalHeight);
+    if (!longest) return "";
+    const scale = longest > MAX_EDGE ? MAX_EDGE / longest : 1;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    try {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return "";
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.82);
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  };
+
+  try {
+    const direct = drawToJpeg(imgEl);
+    if (direct) return direct;
+  } catch {
+    // Canvas tainted by CORS for remote image; fetch via Obsidian requestUrl below
+  }
+
+  const src = imgEl.currentSrc || imgEl.src;
+  if (!src) throw new Error("Image source is empty.");
+  if (src.startsWith("data:image/")) return src;
+
+  const res = await requestUrl({ url: src, method: "GET", throw: false });
+  if (res.status < 200 || res.status >= 300 || !res.arrayBuffer) {
+    throw new Error(`Could not load image (${res.status}).`);
+  }
+  const ct = (res.headers["content-type"] || "image/png").split(";")[0].trim();
+  const mime = /^image\/(png|jpeg|webp|gif)$/i.test(ct) ? ct : "image/png";
+  const bytes = new Uint8Array(res.arrayBuffer);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  const rawDataUrl = `data:${mime};base64,${btoa(bin)}`;
+
+  return new Promise<string>((resolve) => {
+    const tmp = new Image();
+    tmp.onload = () => {
+      try {
+        resolve(drawToJpeg(tmp) || rawDataUrl);
+      } catch {
+        resolve(rawDataUrl);
+      }
+    };
+    tmp.onerror = () => resolve(rawDataUrl);
+    tmp.src = rawDataUrl;
+  });
+}
+
 // ---------- Configurable Image Generation ----------
 
 export function isImageGenConfigured(s: PluginSettings): boolean {
@@ -399,18 +527,53 @@ export async function runImageGeneration(
   prompt: string,
   settings: PluginSettings
 ): Promise<GlossImage> {
-  const p = prompt.trim();
-  if (!p || settings.imageGenProvider === "none") {
+  const rawPrompt = prompt.trim();
+  if (!rawPrompt || settings.imageGenProvider === "none") {
     throw new Error("Image generation is not configured.");
   }
+  const p = /#F7F3E8|复古学术杂志风/i.test(rawPrompt)
+    ? rawPrompt
+    : [
+        "信息丰富、结构完整的复古学术杂志风科普全景图解，结合上下文确定风格。背景为带有轻微纸张纤维纹理的暖米色（#F7F3E8）。采用清晰的多模块分栏排版，逻辑动线明确（从左到右或从上到下）。画面融合了精细的图表、手绘淡彩概念插图、步骤流程箭头以及简洁的文字注释框，内容详实但不杂乱。配色采用低饱和度莫兰迪学术色系：深灰蓝和炭灰色作为主线条与文字，铁锈红/陶土橙用于高亮重点与风险区，鼠尾草绿用于对比或平衡区，柔和的芥末黄用于插图元素点缀。配备清晰的现代无衬线字体，包含主标题、分栏小标题、坐标轴刻度、图例说明及虚线引导注释。整体呈现《经济学人》或《金融时报》深度专题图解的审美，平面2D矢量与手绘淡彩结合，线条锐利，无3D效果、无多余发光，信息完整且极易阅读。",
+        "",
+        rawPrompt,
+      ].join("\n");
 
   const key = settings.imageGenApiKey.trim();
   const base = settings.imageGenBaseUrl.trim().replace(/\/+$/, "");
 
   if (settings.imageGenProvider === "gemini") {
-    const model = settings.imageGenModel.trim() || "imagen-3.0-generate-002";
+    const model = settings.imageGenModel.trim() || "gemini-3.1-flash-image-preview";
     const apiBase = base || "https://generativelanguage.googleapis.com/v1beta";
-    const url = `${apiBase}/models/${encodeURIComponent(model)}:predict`;
+
+    // Imagen models use :predict; Gemini native image models (gemini-*-image*) use :generateContent
+    if (/^imagen-/i.test(model)) {
+      const url = `${apiBase}/models/${encodeURIComponent(model)}:predict`;
+      const res = await requestUrl({
+        url,
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-goog-api-key": key,
+        },
+        body: JSON.stringify({
+          instances: [{ prompt: p }],
+          parameters: { sampleCount: 1, aspectRatio: "16:9" },
+        }),
+        throw: false,
+      });
+      if (res.status < 200 || res.status >= 300) {
+        throw new Error(extractAIErrorMessage(res.status, res.json, res.text ?? ""));
+      }
+      const b64 = res.json?.predictions?.[0]?.bytesBase64Encoded;
+      const mime = res.json?.predictions?.[0]?.mimeType || "image/png";
+      if (typeof b64 !== "string" || !b64) {
+        throw new Error("Gemini Imagen returned no image data.");
+      }
+      return { dataUrl: `data:${mime};base64,${b64}`, prompt: p };
+    }
+
+    const url = `${apiBase}/models/${encodeURIComponent(model)}:generateContent`;
     const res = await requestUrl({
       url,
       method: "POST",
@@ -419,20 +582,31 @@ export async function runImageGeneration(
         "x-goog-api-key": key,
       },
       body: JSON.stringify({
-        instances: [{ prompt: p }],
-        parameters: { sampleCount: 1, aspectRatio: "16:9" },
+        contents: [{ parts: [{ text: p }] }],
+        generationConfig: {
+          responseModalities: ["IMAGE"],
+          imageConfig: { aspectRatio: "16:9" },
+        },
       }),
       throw: false,
     });
     if (res.status < 200 || res.status >= 300) {
       throw new Error(extractAIErrorMessage(res.status, res.json, res.text ?? ""));
     }
-    const b64 = res.json?.predictions?.[0]?.bytesBase64Encoded;
-    const mime = res.json?.predictions?.[0]?.mimeType || "image/png";
-    if (typeof b64 !== "string" || !b64) {
-      throw new Error("Gemini Imagen returned no image data.");
+    const parts: Array<{
+      inlineData?: { data?: string; mimeType?: string };
+      inline_data?: { data?: string; mime_type?: string };
+    }> = res.json?.candidates?.[0]?.content?.parts ?? [];
+    for (const part of parts) {
+      const inline = part?.inlineData ?? part?.inline_data;
+      const b64 = inline?.data;
+      if (typeof b64 === "string" && b64) {
+        const mime =
+          (part?.inlineData?.mimeType ?? part?.inline_data?.mime_type) || "image/png";
+        return { dataUrl: `data:${mime};base64,${b64}`, prompt: p };
+      }
     }
-    return { dataUrl: `data:${mime};base64,${b64}`, prompt: p };
+    throw new Error("Gemini returned no image data.");
   }
 
   // OpenAI / SiliconFlow / Custom OpenAI-compatible /images/generations
@@ -536,7 +710,8 @@ const OPENAI_TOOLS = {
         properties: {
           prompt: {
             type: "string",
-            description: "Detailed visual prompt in English for an educational diagram or illustration",
+            description:
+              "Multi-column panoramic diagram spec in the reader's language: Main Title, column subheadings with clear flow, detailed charts/axes/legends, hand-drawn concept illustrations, step arrows, and concise dashed-line callout notes with exact quoted labels & key numbers.",
           },
         },
         required: ["prompt"],
@@ -899,10 +1074,53 @@ async function runNonOpenAIStreamOrFallback(
   temperature: number,
   opts: StreamGlossOptions
 ): Promise<StreamGlossResult> {
-  const sys = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+  const textOf = (c: ChatMessage["content"]): string =>
+    typeof c === "string"
+      ? c
+      : c
+          .filter((p): p is { type: "text"; text: string } => p.type === "text")
+          .map((p) => p.text)
+          .join("\n");
+  const sys = messages.filter((m) => m.role === "system").map((m) => textOf(m.content)).join("\n\n");
   const convo = messages.filter((m) => m.role === "user" || m.role === "assistant");
-  const lastUser = convo.map((m) => (m.role === "user" ? m.content : `Assistant: ${m.content}`)).join("\n\n");
+  const lastUser = convo.map((m) => (m.role === "user" ? textOf(m.content) : `Assistant: ${textOf(m.content)}`)).join("\n\n");
   const req = buildAIRequest(sys, lastUser, config, { maxTokens, temperature });
+
+  // Attach any multimodal image_url parts for Anthropic / Gemini
+  const imageUrls: string[] = [];
+  for (const m of convo) {
+    if (Array.isArray(m.content)) {
+      for (const p of m.content) {
+        if (p.type === "image_url" && p.image_url?.url) imageUrls.push(p.image_url.url);
+      }
+    }
+  }
+  if (imageUrls.length > 0 && req.body && typeof req.body === "object") {
+    const parseDataUrl = (u: string) => {
+      const m = /^data:([^;]+);base64,(.+)$/.exec(u);
+      return m ? { mime: m[1], data: m[2] } : null;
+    };
+    const b = req.body as Record<string, unknown>;
+    if (protocol === "anthropic" && Array.isArray(b.messages) && b.messages[0]) {
+      const msg0 = b.messages[0] as { role: string; content: unknown };
+      const parts: unknown[] = imageUrls
+        .map(parseDataUrl)
+        .filter((x): x is { mime: string; data: string } => Boolean(x))
+        .map((x) => ({ type: "image", source: { type: "base64", media_type: x.mime, data: x.data } }));
+      if (parts.length > 0) {
+        parts.push({ type: "text", text: String(msg0.content ?? "") });
+        msg0.content = parts;
+      }
+    } else if (protocol === "gemini" && Array.isArray(b.contents) && b.contents[0]) {
+      const c0 = b.contents[0] as { parts?: unknown[] };
+      if (Array.isArray(c0.parts)) {
+        for (const u of imageUrls) {
+          const d = parseDataUrl(u);
+          if (d) c0.parts.unshift({ inlineData: { mimeType: d.mime, data: d.data } });
+        }
+      }
+    }
+  }
 
   const res = await requestUrl({
     url: req.url,

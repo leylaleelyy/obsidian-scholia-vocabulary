@@ -42,6 +42,7 @@ var AI_PROVIDERS = [
       { id: "deepseek-reasoner", label: "deepseek-reasoner (R1 \u63A8\u7406)" }
     ],
     apiKeyPlaceholder: "sk-...",
+    apiKeyUrl: "https://platform.deepseek.com/api_keys",
     requiresApiKey: true,
     noteZh: "OpenAI \u517C\u5BB9\u63A5\u53E3\uFF0C\u6027\u4EF7\u6BD4\u6781\u9AD8\uFF0C\u9002\u5408\u9AD8\u9891 Word Wise \u626B\u63CF\u4E0E\u67E5\u8BCD\u3002",
     noteEn: "OpenAI-compatible API. Fast and cost-effective for Word Wise and lookups."
@@ -59,6 +60,7 @@ var AI_PROVIDERS = [
       { id: "gemini-2.0-flash", label: "gemini-2.0-flash" }
     ],
     apiKeyPlaceholder: "AIza...",
+    apiKeyUrl: "https://aistudio.google.com/apikey",
     requiresApiKey: true,
     noteZh: "\u539F\u751F Gemini generateContent \u63A5\u53E3\uFF08\u4E5F\u652F\u6301\u586B\u5165 .../v1beta/openai \u517C\u5BB9\u5730\u5740\uFF09\u3002",
     noteEn: "Native Gemini generateContent API (also supports .../v1beta/openai endpoints)."
@@ -78,6 +80,7 @@ var AI_PROVIDERS = [
       { id: "o4-mini", label: "o4-mini (\u63A8\u7406)" }
     ],
     apiKeyPlaceholder: "sk-...",
+    apiKeyUrl: "https://platform.openai.com/api-keys",
     requiresApiKey: true,
     noteZh: "\u5B98\u65B9 OpenAI API\uFF0C\u652F\u6301 GPT-4o / GPT-4.1 / GPT-5 / o4 \u7CFB\u5217\u6A21\u578B\u3002",
     noteEn: "Official OpenAI API supporting GPT-4o, GPT-4.1, GPT-5, and o4 models."
@@ -96,6 +99,7 @@ var AI_PROVIDERS = [
       { id: "claude-sonnet-4-20250514", label: "claude-sonnet-4-20250514" }
     ],
     apiKeyPlaceholder: "sk-ant-...",
+    apiKeyUrl: "https://console.anthropic.com/settings/keys",
     requiresApiKey: true,
     noteZh: "\u539F\u751F Anthropic Messages API\uFF0C\u82F1\u6587\u8BED\u5883\u91CA\u4E49\u7EC6\u817B\u81EA\u7136\u3002",
     noteEn: "Native Anthropic Messages API with nuanced bilingual definitions."
@@ -113,6 +117,7 @@ var AI_PROVIDERS = [
       { id: "anthropic/claude-haiku-4.5", label: "anthropic/claude-haiku-4.5" }
     ],
     apiKeyPlaceholder: "sk-or-...",
+    apiKeyUrl: "https://openrouter.ai/keys",
     requiresApiKey: true,
     noteZh: "\u4E00\u4E2A Key \u8C03\u7528 Gemini / DeepSeek / OpenAI / Claude \u7B49\u4E0A\u767E\u6B3E\u6A21\u578B\u3002",
     noteEn: "Unified gateway for Gemini, DeepSeek, OpenAI, Claude, and more."
@@ -130,6 +135,7 @@ var AI_PROVIDERS = [
       { id: "qwen3-32b", label: "qwen3-32b" }
     ],
     apiKeyPlaceholder: "sk-...",
+    apiKeyUrl: "https://bailian.console.aliyun.com/?apiKey=1#/api-key",
     requiresApiKey: true,
     noteZh: "\u963F\u91CC\u4E91\u767E\u70BC OpenAI \u517C\u5BB9\u6A21\u5F0F\uFF0C\u56FD\u5185\u76F4\u8FDE\u7A33\u5B9A\u3002",
     noteEn: "Alibaba Cloud DashScope OpenAI-compatible endpoint."
@@ -147,6 +153,7 @@ var AI_PROVIDERS = [
       { id: "glm-4-plus", label: "glm-4-plus" }
     ],
     apiKeyPlaceholder: "id.secret",
+    apiKeyUrl: "https://open.bigmodel.cn/usercenter/apikeys",
     requiresApiKey: true,
     noteZh: "\u667A\u8C31\u5F00\u653E\u5E73\u53F0 API\uFF0Cglm-4-flash \u54CD\u5E94\u5FEB\u4E14\u652F\u6301\u514D\u8D39\u989D\u5EA6\u3002",
     noteEn: "Zhipu AI BigModel API with fast GLM-4 Flash models."
@@ -163,6 +170,7 @@ var AI_PROVIDERS = [
       { id: "moonshot-v1-8k", label: "moonshot-v1-8k" }
     ],
     apiKeyPlaceholder: "sk-...",
+    apiKeyUrl: "https://platform.moonshot.cn/console/api-keys",
     requiresApiKey: true,
     noteZh: "\u6708\u4E4B\u6697\u9762 Kimi API\uFF0C\u56FD\u5185\u76F4\u8FDE\uFF0C\u82F1\u6587\u7406\u89E3\u4E0E\u4E2D\u6587\u91CA\u4E49\u6D41\u7545\u3002",
     noteEn: "Moonshot AI Kimi OpenAI-compatible API."
@@ -180,6 +188,7 @@ var AI_PROVIDERS = [
       { id: "deepseek-v3-250324", label: "deepseek-v3-250324" }
     ],
     apiKeyPlaceholder: "ark-...",
+    apiKeyUrl: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
     requiresApiKey: true,
     noteZh: "\u706B\u5C71\u65B9\u821F API\uFF0C\u6A21\u578B\u540D\u4E5F\u53EF\u586B\u81EA\u5B9A\u4E49\u63A8\u7406\u63A5\u5165\u70B9 ID\uFF08ep-...\uFF09\u3002",
     noteEn: "Volcengine Ark API. Model ID can also be a custom endpoint ID (ep-...)."
@@ -196,6 +205,7 @@ var AI_PROVIDERS = [
       { id: "grok-4", label: "grok-4" }
     ],
     apiKeyPlaceholder: "xai-...",
+    apiKeyUrl: "https://console.x.ai/",
     requiresApiKey: true,
     noteZh: "xAI \u5B98\u65B9 OpenAI \u517C\u5BB9\u63A5\u53E3\u3002",
     noteEn: "Official xAI Grok OpenAI-compatible API."
@@ -212,6 +222,7 @@ var AI_PROVIDERS = [
       { id: "qwen/qwen3-32b", label: "qwen/qwen3-32b" }
     ],
     apiKeyPlaceholder: "gsk_...",
+    apiKeyUrl: "https://console.groq.com/keys",
     requiresApiKey: true,
     noteZh: "\u8D85\u4F4E\u5EF6\u8FDF\u63A8\u7406\uFF0CWord Wise \u626B\u63CF\u51E0\u4E4E\u79D2\u51FA\u7ED3\u679C\u3002",
     noteEn: "Ultra-fast inference for near-instant Word Wise scans."
@@ -229,6 +240,7 @@ var AI_PROVIDERS = [
       { id: "deepseek-ai/DeepSeek-R1", label: "deepseek-ai/DeepSeek-R1" }
     ],
     apiKeyPlaceholder: "sk-...",
+    apiKeyUrl: "https://cloud.siliconflow.cn/account/ak",
     requiresApiKey: true,
     noteZh: "\u56FD\u5185\u6258\u7BA1 DeepSeek / Qwen \u7B49\u5F00\u6E90\u6A21\u578B\uFF0COpenAI \u517C\u5BB9\u3002",
     noteEn: "Hosted open-source models (DeepSeek, Qwen) with OpenAI-compatible API."
@@ -992,38 +1004,92 @@ var SoundFXController = class {
   }
 };
 var SpeechController = class {
+  constructor() {
+    this.currentAudio = null;
+  }
   say(text, accent = "en-US", slow = false) {
     const clean = text.trim();
-    if (!clean || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (!clean || typeof window === "undefined") return;
+    this.stop();
+    if (clean.length <= 120) {
+      this.playDictVoice(clean, accent, slow, () => this.speakWithSynthesis(clean, accent, slow));
+      return;
+    }
+    this.speakWithSynthesis(clean, accent, slow);
+  }
+  playDictVoice(clean, accent, slow, onFallback) {
     try {
-      window.speechSynthesis.cancel();
+      const type = accent === "en-GB" ? 1 : 2;
+      const url = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(clean)}&type=${type}`;
+      const audio = new Audio(url);
+      audio.playbackRate = slow ? 0.72 : 1;
+      this.currentAudio = audio;
+      let settled = false;
+      const fail = () => {
+        if (settled) return;
+        settled = true;
+        if (this.currentAudio === audio) this.currentAudio = null;
+        onFallback();
+      };
+      audio.addEventListener("error", fail, { once: true });
+      audio.addEventListener(
+        "ended",
+        () => {
+          if (this.currentAudio === audio) this.currentAudio = null;
+        },
+        { once: true }
+      );
+      const p = audio.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(fail);
+      }
+    } catch {
+      onFallback();
+    }
+  }
+  speakWithSynthesis(clean, accent, slow) {
+    if (!("speechSynthesis" in window)) return;
+    try {
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
       const u = new SpeechSynthesisUtterance(clean);
       u.lang = accent;
       u.rate = slow ? 0.65 : 0.96;
       const voices = window.speechSynthesis.getVoices();
-      const preferred = voices.find((v) => v.lang.toLowerCase() === accent.toLowerCase() && /samantha|alex|daniel|serena|natural|enhanced|google/i.test(v.name)) || voices.find((v) => v.lang.toLowerCase() === accent.toLowerCase()) || voices.find((v) => v.lang.toLowerCase().startsWith("en"));
+      const preferred = voices.find(
+        (v) => v.lang.toLowerCase() === accent.toLowerCase() && /samantha|alex|daniel|serena|natural|enhanced|google/i.test(v.name)
+      ) || voices.find((v) => v.lang.toLowerCase() === accent.toLowerCase()) || voices.find((v) => v.lang.toLowerCase().startsWith("en"));
       if (preferred) u.voice = preferred;
       window.speechSynthesis.speak(u);
     } catch {
     }
   }
   stop() {
+    if (this.currentAudio) {
+      try {
+        this.currentAudio.pause();
+        this.currentAudio.src = "";
+      } catch {
+      }
+      this.currentAudio = null;
+    }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
     }
   }
 };
 var SoundFX = new SoundFXController();
 var Speech = new SpeechController();
 
-// src/glossController.ts
-var import_obsidian4 = require("obsidian");
-
 // src/glossAi.ts
 var import_obsidian3 = require("obsidian");
 var GLOSS_ACTIONS = {
   ask: { label: "Ask", labelZh: "\u63D0\u95EE", hint: "Type any question about it", hintZh: "\u8F93\u5165\u4EFB\u4F55\u95EE\u9898" },
   explain: { label: "Explain", labelZh: "\u89E3\u91CA", hint: "What it means here, and why it is here", hintZh: "\u8BED\u5883\u542B\u4E49\u4E0E\u4F5C\u7528" },
+  explain_image: { label: "Explain image", labelZh: "\u89E3\u91CA\u56FE\u7247", hint: "Explain this picture using AI vision", hintZh: "\u7528 AI \u89C6\u89C9\u6A21\u578B\u89E3\u91CA\u56FE\u7247" },
   define: { label: "Dictionary", labelZh: "\u8BCD\u5178", hint: "Contextual dictionary \xB7 \u8BED\u5883\u8BCD\u5178", hintZh: "\u8BED\u5883\u8BCD\u5178\u91CA\u4E49" },
   simplify: { label: "Analyze", labelZh: "\u7CBE\u6790", hint: "Sentence study \xB7 \u7B80\u5316\u3001\u7FFB\u8BD1\u4E0E\u8BED\u6CD5\u5206\u6790", hintZh: "\u7B80\u5316\u3001\u7FFB\u8BD1\u4E0E\u8BED\u6CD5\u5206\u6790" },
   illustrate: { label: "Illustrate", labelZh: "\u914D\u56FE", hint: "Explain with a generated diagram or picture", hintZh: "\u751F\u6210\u56FE\u89E3\u5E76\u89E3\u91CA" },
@@ -1050,6 +1116,7 @@ var LENGTHS = {
 };
 var TASKS = {
   explain: "Explain what this passage means and what work it is doing at this point in the text. If it names a person, organisation, place or work, say who or what it is. If it uses archaic phrasing or a metaphor, unpack it; if it does not, do not mention it. 2 to 4 sentences.",
+  explain_image: "Explain what this picture shows, what any labels, diagrams, or details mean, and how it connects to the surrounding text. 2 to 5 concise sentences.",
   define: "Define this as it is used here, in one or two sentences. Only if it is archaic, technical or used in an unusual sense, say so and give the plain modern equivalent. Never remark that a word is standard, common or not archaic.",
   simplify: "Rewrite this in plain, modern language that keeps the full meaning. Then add one short line on the point it makes.",
   illustrate: "Explain this passage clearly and visually. Use the generate_image tool if available to create one clean educational illustration or diagram that clarifies the core idea, mechanism, or scene, then write a concise explanation (2 to 4 sentences) that guides the reader through what the illustration shows.",
@@ -1104,8 +1171,8 @@ Task: ${TASKS[t.action]}`;
   return `${at}Their question about the whole text: ${t.question?.trim() || "What is this text about?"}`;
 }
 var TOOL_NOTE = `You can call web_search. Use it when the question turns on something the text does not explain: a specific person, organisation, place, work or event named in the selection, or anything that may have changed since the text was written. Do not use it for what the text says or for plain word meanings. If you use it, call it straight away, with no words before the call. Cite what a result says as [1], [2] and keep [\xB6n] for the text.`;
-var IMAGE_TOOL_AUTO = `You can also call generate_image to create an explanatory illustration or diagram. Use it when the reader asks for a picture, diagram, chart, or visual explanation, or when a visual diagram genuinely clarifies a complex spatial, structural, or conceptual idea. Do not generate an image for simple word definitions or straightforward text questions. If you call generate_image, call it straight away with no words before the call, then write your explanation referencing the illustration.`;
-var IMAGE_TOOL_FORCE = `The reader specifically asked for an illustrated explanation. Call generate_image straight away (with no preamble text before the tool call) to create one clear educational illustration or diagram for this question, then explain the answer clearly while referring to what the illustration shows.`;
+var IMAGE_TOOL_AUTO = `Call generate_image only when the reader asks for a diagram/chart/visual. Design an information-rich multi-column panoramic explanatory diagram: specify Main Title, clear left-to-right or top-to-bottom column subheadings, precise charts/coordinate axes/legends, hand-drawn concept illustrations, step-flow arrows, and concise dashed-line callout annotations with exact quoted labels/numbers in the reader's language.`;
+var IMAGE_TOOL_FORCE = `Call generate_image straight away (no preamble) to design an information-rich, well-structured multi-column panoramic explanatory diagram (in the reader's language). Specify: Main Title, 3-4 clear modules/columns with subheadings and directional flow, concrete charts/curves with axes & legends, hand-drawn concept illustrations, step arrows, and concise dashed-line callout notes with exact quoted labels & key numbers. Then explain concisely in text.`;
 function webBlock(sources, excerpts, today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)) {
   const list = sources.map((s, i) => `[${s.n}] ${s.title} (${s.site}${s.date ? `, ${s.date}` : ""})
 ${excerpts[i] ?? ""}`).join("\n\n");
@@ -1163,11 +1230,16 @@ function prepareDocPayload(title, allParas, focusPara) {
   return { title, paras: picked, partial: true };
 }
 function isWebSearchConfigured(s) {
-  return s.webSearchProvider !== "none" && Boolean(s.webSearchApiKey.trim() || s.webSearchBaseUrl.trim());
+  if (s.webSearchProvider === "none") return false;
+  if (s.webSearchProvider === "free") return true;
+  return Boolean(s.webSearchApiKey.trim() || s.webSearchBaseUrl.trim());
 }
 async function runWebSearch(query, settings) {
   const q = query.trim();
   if (!q || settings.webSearchProvider === "none") return { sources: [], excerpts: [] };
+  if (settings.webSearchProvider === "free") {
+    return runFreeWebSearch(q);
+  }
   const key = settings.webSearchApiKey.trim();
   const base = settings.webSearchBaseUrl.trim().replace(/\/+$/, "");
   if (settings.webSearchProvider === "tavily") {
@@ -1306,20 +1378,150 @@ function safeHost(url) {
     return url;
   }
 }
+async function runFreeWebSearch(q) {
+  const sources = [];
+  const excerpts = [];
+  const seen = /* @__PURE__ */ new Set();
+  const add = (title, url, excerpt) => {
+    if (!url || seen.has(url) || sources.length >= 5) return;
+    seen.add(url);
+    sources.push({ n: sources.length + 1, title: title || url, site: safeHost(url), url });
+    excerpts.push(excerpt.replace(/<[^>]+>/g, "").trim().slice(0, 500));
+  };
+  const hasCJK = /[\u4e00-\u9fff]/.test(q);
+  const wikiHost = hasCJK ? "zh.wikipedia.org" : "en.wikipedia.org";
+  const wikiUrl = `https://${wikiHost}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+    q
+  )}&format=json&srlimit=3&utf8=1`;
+  const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(
+    q
+  )}&format=json&no_html=1&skip_disambig=1`;
+  const [wikiRes, ddgRes] = await Promise.allSettled([
+    (0, import_obsidian3.requestUrl)({ url: wikiUrl, method: "GET", throw: false }),
+    (0, import_obsidian3.requestUrl)({ url: ddgUrl, method: "GET", throw: false })
+  ]);
+  if (ddgRes.status === "fulfilled" && ddgRes.value.status >= 200 && ddgRes.value.status < 300) {
+    const d = ddgRes.value.json;
+    if (d?.AbstractText && d?.AbstractURL) {
+      add(String(d.Heading || q), String(d.AbstractURL), String(d.AbstractText));
+    }
+    const related = Array.isArray(d?.RelatedTopics) ? d.RelatedTopics : [];
+    for (const item of related) {
+      const rec = item;
+      if (rec.FirstURL && rec.Text) {
+        add(String(rec.Text).split(" - ")[0] ?? q, String(rec.FirstURL), String(rec.Text));
+      }
+    }
+  }
+  if (wikiRes.status === "fulfilled" && wikiRes.value.status >= 200 && wikiRes.value.status < 300) {
+    const hits = wikiRes.value.json?.query?.search ?? [];
+    for (const h of hits) {
+      const title = String(h.title ?? "");
+      if (!title) continue;
+      const pageUrl = `https://${wikiHost}/wiki/${encodeURIComponent(title.replace(/\s+/g, "_"))}`;
+      add(title, pageUrl, String(h.snippet ?? ""));
+    }
+  }
+  return { sources, excerpts };
+}
+async function shrinkImageElementForVision(imgEl) {
+  const MAX_EDGE = 1280;
+  const drawToJpeg = (img) => {
+    const longest = Math.max(img.naturalWidth, img.naturalHeight);
+    if (!longest) return "";
+    const scale = longest > MAX_EDGE ? MAX_EDGE / longest : 1;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    try {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return "";
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.82);
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  };
+  try {
+    const direct = drawToJpeg(imgEl);
+    if (direct) return direct;
+  } catch {
+  }
+  const src = imgEl.currentSrc || imgEl.src;
+  if (!src) throw new Error("Image source is empty.");
+  if (src.startsWith("data:image/")) return src;
+  const res = await (0, import_obsidian3.requestUrl)({ url: src, method: "GET", throw: false });
+  if (res.status < 200 || res.status >= 300 || !res.arrayBuffer) {
+    throw new Error(`Could not load image (${res.status}).`);
+  }
+  const ct = (res.headers["content-type"] || "image/png").split(";")[0].trim();
+  const mime = /^image\/(png|jpeg|webp|gif)$/i.test(ct) ? ct : "image/png";
+  const bytes = new Uint8Array(res.arrayBuffer);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 32768) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  }
+  const rawDataUrl = `data:${mime};base64,${btoa(bin)}`;
+  return new Promise((resolve) => {
+    const tmp = new Image();
+    tmp.onload = () => {
+      try {
+        resolve(drawToJpeg(tmp) || rawDataUrl);
+      } catch {
+        resolve(rawDataUrl);
+      }
+    };
+    tmp.onerror = () => resolve(rawDataUrl);
+    tmp.src = rawDataUrl;
+  });
+}
 function isImageGenConfigured(s) {
   return s.imageGenProvider !== "none" && Boolean(s.imageGenApiKey.trim() || s.imageGenBaseUrl.trim());
 }
 async function runImageGeneration(prompt, settings) {
-  const p = prompt.trim();
-  if (!p || settings.imageGenProvider === "none") {
+  const rawPrompt = prompt.trim();
+  if (!rawPrompt || settings.imageGenProvider === "none") {
     throw new Error("Image generation is not configured.");
   }
+  const p = /#F7F3E8|复古学术杂志风/i.test(rawPrompt) ? rawPrompt : [
+    "\u4FE1\u606F\u4E30\u5BCC\u3001\u7ED3\u6784\u5B8C\u6574\u7684\u590D\u53E4\u5B66\u672F\u6742\u5FD7\u98CE\u79D1\u666E\u5168\u666F\u56FE\u89E3\uFF0C\u7ED3\u5408\u4E0A\u4E0B\u6587\u786E\u5B9A\u98CE\u683C\u3002\u80CC\u666F\u4E3A\u5E26\u6709\u8F7B\u5FAE\u7EB8\u5F20\u7EA4\u7EF4\u7EB9\u7406\u7684\u6696\u7C73\u8272\uFF08#F7F3E8\uFF09\u3002\u91C7\u7528\u6E05\u6670\u7684\u591A\u6A21\u5757\u5206\u680F\u6392\u7248\uFF0C\u903B\u8F91\u52A8\u7EBF\u660E\u786E\uFF08\u4ECE\u5DE6\u5230\u53F3\u6216\u4ECE\u4E0A\u5230\u4E0B\uFF09\u3002\u753B\u9762\u878D\u5408\u4E86\u7CBE\u7EC6\u7684\u56FE\u8868\u3001\u624B\u7ED8\u6DE1\u5F69\u6982\u5FF5\u63D2\u56FE\u3001\u6B65\u9AA4\u6D41\u7A0B\u7BAD\u5934\u4EE5\u53CA\u7B80\u6D01\u7684\u6587\u5B57\u6CE8\u91CA\u6846\uFF0C\u5185\u5BB9\u8BE6\u5B9E\u4F46\u4E0D\u6742\u4E71\u3002\u914D\u8272\u91C7\u7528\u4F4E\u9971\u548C\u5EA6\u83AB\u5170\u8FEA\u5B66\u672F\u8272\u7CFB\uFF1A\u6DF1\u7070\u84DD\u548C\u70AD\u7070\u8272\u4F5C\u4E3A\u4E3B\u7EBF\u6761\u4E0E\u6587\u5B57\uFF0C\u94C1\u9508\u7EA2/\u9676\u571F\u6A59\u7528\u4E8E\u9AD8\u4EAE\u91CD\u70B9\u4E0E\u98CE\u9669\u533A\uFF0C\u9F20\u5C3E\u8349\u7EFF\u7528\u4E8E\u5BF9\u6BD4\u6216\u5E73\u8861\u533A\uFF0C\u67D4\u548C\u7684\u82A5\u672B\u9EC4\u7528\u4E8E\u63D2\u56FE\u5143\u7D20\u70B9\u7F00\u3002\u914D\u5907\u6E05\u6670\u7684\u73B0\u4EE3\u65E0\u886C\u7EBF\u5B57\u4F53\uFF0C\u5305\u542B\u4E3B\u6807\u9898\u3001\u5206\u680F\u5C0F\u6807\u9898\u3001\u5750\u6807\u8F74\u523B\u5EA6\u3001\u56FE\u4F8B\u8BF4\u660E\u53CA\u865A\u7EBF\u5F15\u5BFC\u6CE8\u91CA\u3002\u6574\u4F53\u5448\u73B0\u300A\u7ECF\u6D4E\u5B66\u4EBA\u300B\u6216\u300A\u91D1\u878D\u65F6\u62A5\u300B\u6DF1\u5EA6\u4E13\u9898\u56FE\u89E3\u7684\u5BA1\u7F8E\uFF0C\u5E73\u97622D\u77E2\u91CF\u4E0E\u624B\u7ED8\u6DE1\u5F69\u7ED3\u5408\uFF0C\u7EBF\u6761\u9510\u5229\uFF0C\u65E03D\u6548\u679C\u3001\u65E0\u591A\u4F59\u53D1\u5149\uFF0C\u4FE1\u606F\u5B8C\u6574\u4E14\u6781\u6613\u9605\u8BFB\u3002",
+    "",
+    rawPrompt
+  ].join("\n");
   const key = settings.imageGenApiKey.trim();
   const base = settings.imageGenBaseUrl.trim().replace(/\/+$/, "");
   if (settings.imageGenProvider === "gemini") {
-    const model2 = settings.imageGenModel.trim() || "imagen-3.0-generate-002";
+    const model2 = settings.imageGenModel.trim() || "gemini-3.1-flash-image-preview";
     const apiBase = base || "https://generativelanguage.googleapis.com/v1beta";
-    const url2 = `${apiBase}/models/${encodeURIComponent(model2)}:predict`;
+    if (/^imagen-/i.test(model2)) {
+      const url3 = `${apiBase}/models/${encodeURIComponent(model2)}:predict`;
+      const res3 = await (0, import_obsidian3.requestUrl)({
+        url: url3,
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-goog-api-key": key
+        },
+        body: JSON.stringify({
+          instances: [{ prompt: p }],
+          parameters: { sampleCount: 1, aspectRatio: "16:9" }
+        }),
+        throw: false
+      });
+      if (res3.status < 200 || res3.status >= 300) {
+        throw new Error(extractAIErrorMessage(res3.status, res3.json, res3.text ?? ""));
+      }
+      const b64 = res3.json?.predictions?.[0]?.bytesBase64Encoded;
+      const mime = res3.json?.predictions?.[0]?.mimeType || "image/png";
+      if (typeof b64 !== "string" || !b64) {
+        throw new Error("Gemini Imagen returned no image data.");
+      }
+      return { dataUrl: `data:${mime};base64,${b64}`, prompt: p };
+    }
+    const url2 = `${apiBase}/models/${encodeURIComponent(model2)}:generateContent`;
     const res2 = await (0, import_obsidian3.requestUrl)({
       url: url2,
       method: "POST",
@@ -1328,20 +1530,27 @@ async function runImageGeneration(prompt, settings) {
         "x-goog-api-key": key
       },
       body: JSON.stringify({
-        instances: [{ prompt: p }],
-        parameters: { sampleCount: 1, aspectRatio: "16:9" }
+        contents: [{ parts: [{ text: p }] }],
+        generationConfig: {
+          responseModalities: ["IMAGE"],
+          imageConfig: { aspectRatio: "16:9" }
+        }
       }),
       throw: false
     });
     if (res2.status < 200 || res2.status >= 300) {
       throw new Error(extractAIErrorMessage(res2.status, res2.json, res2.text ?? ""));
     }
-    const b64 = res2.json?.predictions?.[0]?.bytesBase64Encoded;
-    const mime = res2.json?.predictions?.[0]?.mimeType || "image/png";
-    if (typeof b64 !== "string" || !b64) {
-      throw new Error("Gemini Imagen returned no image data.");
+    const parts = res2.json?.candidates?.[0]?.content?.parts ?? [];
+    for (const part of parts) {
+      const inline = part?.inlineData ?? part?.inline_data;
+      const b64 = inline?.data;
+      if (typeof b64 === "string" && b64) {
+        const mime = (part?.inlineData?.mimeType ?? part?.inline_data?.mime_type) || "image/png";
+        return { dataUrl: `data:${mime};base64,${b64}`, prompt: p };
+      }
     }
-    return { dataUrl: `data:${mime};base64,${b64}`, prompt: p };
+    throw new Error("Gemini returned no image data.");
   }
   const defaultBase = settings.imageGenProvider === "siliconflow" ? "https://api.siliconflow.cn/v1" : "https://api.openai.com/v1";
   const defaultModel = settings.imageGenProvider === "siliconflow" ? "Kwai-Kolors/Kolors" : "dall-e-3";
@@ -1406,7 +1615,7 @@ var OPENAI_TOOLS = {
         properties: {
           prompt: {
             type: "string",
-            description: "Detailed visual prompt in English for an educational diagram or illustration"
+            description: "Multi-column panoramic diagram spec in the reader's language: Main Title, column subheadings with clear flow, detailed charts/axes/legends, hand-drawn concept illustrations, step arrows, and concise dashed-line callout notes with exact quoted labels & key numbers."
           }
         },
         required: ["prompt"]
@@ -1686,10 +1895,42 @@ async function parseOpenAISSE(res, opts) {
   return { text: fullText, finishReason, usage, toolCalls };
 }
 async function runNonOpenAIStreamOrFallback(messages, config, protocol, model, maxTokens, temperature, opts) {
-  const sys = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+  const textOf = (c) => typeof c === "string" ? c : c.filter((p) => p.type === "text").map((p) => p.text).join("\n");
+  const sys = messages.filter((m) => m.role === "system").map((m) => textOf(m.content)).join("\n\n");
   const convo = messages.filter((m) => m.role === "user" || m.role === "assistant");
-  const lastUser = convo.map((m) => m.role === "user" ? m.content : `Assistant: ${m.content}`).join("\n\n");
+  const lastUser = convo.map((m) => m.role === "user" ? textOf(m.content) : `Assistant: ${textOf(m.content)}`).join("\n\n");
   const req = buildAIRequest(sys, lastUser, config, { maxTokens, temperature });
+  const imageUrls = [];
+  for (const m of convo) {
+    if (Array.isArray(m.content)) {
+      for (const p of m.content) {
+        if (p.type === "image_url" && p.image_url?.url) imageUrls.push(p.image_url.url);
+      }
+    }
+  }
+  if (imageUrls.length > 0 && req.body && typeof req.body === "object") {
+    const parseDataUrl = (u) => {
+      const m = /^data:([^;]+);base64,(.+)$/.exec(u);
+      return m ? { mime: m[1], data: m[2] } : null;
+    };
+    const b = req.body;
+    if (protocol === "anthropic" && Array.isArray(b.messages) && b.messages[0]) {
+      const msg0 = b.messages[0];
+      const parts = imageUrls.map(parseDataUrl).filter((x) => Boolean(x)).map((x) => ({ type: "image", source: { type: "base64", media_type: x.mime, data: x.data } }));
+      if (parts.length > 0) {
+        parts.push({ type: "text", text: String(msg0.content ?? "") });
+        msg0.content = parts;
+      }
+    } else if (protocol === "gemini" && Array.isArray(b.contents) && b.contents[0]) {
+      const c0 = b.contents[0];
+      if (Array.isArray(c0.parts)) {
+        for (const u of imageUrls) {
+          const d = parseDataUrl(u);
+          if (d) c0.parts.unshift({ inlineData: { mimeType: d.mime, data: d.data } });
+        }
+      }
+    }
+  }
   const res = await (0, import_obsidian3.requestUrl)({
     url: req.url,
     method: "POST",
@@ -1796,6 +2037,9 @@ async function runLearnAnalysis(selection, context, level, language, config) {
     vocabulary
   };
 }
+
+// src/glossController.ts
+var import_obsidian4 = require("obsidian");
 
 // src/glossModel.ts
 var MARKER_COLORS = ["yellow", "green", "blue", "pink"];
@@ -1985,6 +2229,7 @@ var GlossController = class {
       articlePath: input.articlePath,
       action: input.action,
       ...input.quote ? { quote: input.quote } : {},
+      ...input.imageDataUrl ? { imageDataUrl: input.imageDataUrl } : {},
       ...fromPara ? { fromPara } : {},
       ...input.atPara ? { atPara: input.atPara } : {},
       ...input.question ? { question: input.question } : {},
@@ -2065,7 +2310,7 @@ var GlossController = class {
     this.controllers.set(record.id, ctrl);
     this.emit();
     const s = this.store.settings;
-    const config = this.store.getAIConfig();
+    const config = record.imageDataUrl ? this.store.getVisionAIConfig() : this.store.getAIConfig();
     const isFirstTurn = record.turns.length === 1;
     try {
       if (isFirstTurn && record.quote && record.action === "define") {
@@ -2130,7 +2375,10 @@ var GlossController = class {
         }
       }
       const wantImage = record.action === "illustrate" || Boolean(opts?.illustrate);
-      const illustrateTool = wantImage && isImageGenConfigured(s) ? "force" : isImageGenConfigured(s) ? "auto" : "off";
+      const asksForVisual = /配图|画图|图解|画个|示意图|流程图|架构图|diagram|chart|illustrat|visual/i.test(
+        record.question ?? ""
+      );
+      const illustrateTool = !isImageGenConfigured(s) ? "off" : wantImage ? "force" : asksForVisual ? "auto" : "off";
       const messages = buildGlossMessages(
         doc,
         {
@@ -2150,6 +2398,15 @@ var GlossController = class {
           illustrateTool
         }
       );
+      if (record.imageDataUrl) {
+        const firstUser = messages.find((m) => m.role === "user");
+        if (firstUser && typeof firstUser.content === "string") {
+          firstUser.content = [
+            { type: "image_url", image_url: { url: record.imageDataUrl } },
+            { type: "text", text: firstUser.content }
+          ];
+        }
+      }
       let lastFlush = 0;
       const result = await streamGlossChat(messages, config, {
         maxTokens: s.glossLength === "long" ? 1500 : 1e3,
@@ -2193,7 +2450,8 @@ var GlossController = class {
         turn.generatingImage = record.quote || record.question || "illustration";
         this.emit();
         try {
-          const imgPrompt = `Clean educational diagram or editorial illustration explaining: ${(record.quote || record.question || result.text).slice(0, 300)}`;
+          const imgPrompt = `\u4FE1\u606F\u4E30\u5BCC\u3001\u7ED3\u6784\u5B8C\u6574\u7684\u591A\u6A21\u5757\u5206\u680F\u79D1\u666E\u5168\u666F\u56FE\u89E3\uFF08\u542B\u4E3B\u6807\u9898\u3001\u5206\u680F\u5C0F\u6807\u9898\u3001\u7CBE\u7EC6\u56FE\u8868\u4E0E\u5750\u6807\u8F74/\u56FE\u4F8B\u3001\u624B\u7ED8\u6DE1\u5F69\u6982\u5FF5\u63D2\u56FE\u3001\u6B65\u9AA4\u6D41\u7A0B\u7BAD\u5934\u53CA\u865A\u7EBF\u5F15\u5BFC\u6CE8\u91CA\uFF09\uFF0C\u6E05\u6670\u89E3\u91CA\u4EE5\u4E0B\u5185\u5BB9\u7684\u6838\u5FC3\u673A\u5236\u4E0E\u5173\u952E\u6570\u636E\uFF1A
+${(record.quote || record.question || result.text).slice(0, 500)}`;
           const img = await runImageGeneration(imgPrompt, s);
           turn.images = [img];
         } catch {
@@ -2292,9 +2550,11 @@ var GlossController = class {
     const content = await this.app.vault.cachedRead(file);
     return parseNoteParagraphs(content);
   }
-  async jumpToParagraph(articlePath, paraNum) {
+  async jumpToParagraph(articlePath, paraNum, quote) {
     const paras = await this.readNoteParagraphs(articlePath);
-    const target = paras.find((p) => p.n === paraNum) ?? paras[0];
+    if (paras.length === 0) return;
+    const resolvedPara = (paraNum && paraNum > 0 ? paraNum : void 0) ?? findParaForLocation(paras, void 0, quote);
+    const target = (resolvedPara ? paras.find((p) => p.n === resolvedPara) : void 0) ?? paras[0];
     if (!target) return;
     const leaves = this.app.workspace.getLeavesOfType("markdown");
     let mdView = null;
@@ -2317,9 +2577,28 @@ var GlossController = class {
     const zeroLine = Math.max(0, target.line - 1);
     if (mdView.getMode() === "source") {
       mdView.editor.setCursor({ line: zeroLine, ch: 0 });
-      mdView.editor.scrollIntoView({ from: { line: zeroLine, ch: 0 }, to: { line: zeroLine, ch: 0 } }, true);
+      mdView.editor.scrollIntoView(
+        { from: { line: zeroLine, ch: 0 }, to: { line: zeroLine, ch: 0 } },
+        true
+      );
     } else {
       mdView.previewMode?.applyScroll(zeroLine);
+      const container = mdView.previewMode?.containerEl;
+      const needle = (quote || target.text).replace(/[#>*_`\[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 48).toLowerCase();
+      if (container && needle) {
+        const blocks = container.querySelectorAll(
+          ".markdown-preview-sizer p, .markdown-preview-sizer li, .markdown-preview-sizer blockquote, .markdown-preview-sizer h1, .markdown-preview-sizer h2, .markdown-preview-sizer h3, .markdown-preview-sizer h4"
+        );
+        for (const el of Array.from(blocks)) {
+          const txt = (el.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+          if (txt.includes(needle)) {
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            el.addClass("sv-jump-flash");
+            window.setTimeout(() => el.removeClass("sv-jump-flash"), 1400);
+            break;
+          }
+        }
+      }
     }
   }
   buildLocalContext(paras, para, quote) {
@@ -2415,13 +2694,15 @@ function renderInline(parent, text, opts) {
   }
 }
 function extractGist(text) {
-  const marked = text.match(/==(.+?)==/);
-  if (marked?.[1]) {
-    return marked[1].replace(/\[¶\d+\]/g, "").trim();
+  const marked = [...text.matchAll(/==(.+?)==/g)].map((m) => m[1].replace(/\[¶\d+\]/g, "").trim()).filter(Boolean);
+  if (marked.length > 0) {
+    const joined = marked.join(" \xB7 ");
+    return joined.slice(0, 180) + (joined.length > 180 ? "\u2026" : "");
   }
-  const clean = text.replace(/\[¶\d+\]/g, "").replace(/\*\*|\*/g, "").trim();
-  const firstSentence = clean.split(/(?<=[。！？.!?])\s*/)[0] ?? clean;
-  return firstSentence.slice(0, 110) + (firstSentence.length > 110 ? "\u2026" : "");
+  const clean = text.replace(/\[¶\d+\]/g, "").replace(/\*\*|\*|`/g, "").replace(/\s+/g, " ").trim();
+  const sentences = clean.split(/(?<=[。！？.!?])\s*/).filter(Boolean);
+  const picked = sentences.slice(0, 2).join(" ") || clean;
+  return picked.slice(0, 180) + (picked.length > 180 ? "\u2026" : "");
 }
 function renderGlossCard(parent, record, store, cb) {
   const zh = store.settings.lang === "zh";
@@ -2435,43 +2716,67 @@ function renderGlossCard(parent, record, store, cb) {
   const followUpCount = Math.max(0, record.turns.filter((t) => t.role === "user").length);
   const para = record.fromPara ?? record.atPara;
   if (record.collapsed) {
-    const top = card.createDiv({ cls: "sv-g-collapsed-top" });
-    top.createSpan({ cls: "sv-g-action-tag", text: actionLabel });
+    const head = card.createDiv({ cls: "sv-g-collapsed-head" });
+    const titleEl = head.createDiv({ cls: "sv-g-collapsed-title" });
+    if (record.action === "define") {
+      const wordText = record.definition?.word || record.quote?.trim() || actionLabel;
+      const posText = record.definition?.partOfSpeech ? ` \xB7 ${record.definition.partOfSpeech}` : "";
+      const ipaText = record.definition?.pronunciation ? ` ${record.definition.pronunciation}` : "";
+      titleEl.createSpan({ cls: "sv-g-action-tag", text: wordText });
+      if (posText || ipaText) {
+        titleEl.createSpan({ cls: "sv-g-collapsed-quote-inline", text: `${posText}${ipaText}` });
+      }
+    } else if (record.question?.trim()) {
+      titleEl.createSpan({ cls: "sv-g-action-tag", text: record.question.trim() });
+    } else {
+      titleEl.createSpan({ cls: "sv-g-action-tag", text: actionLabel });
+      if (record.quote?.trim()) {
+        const q = record.quote.trim().slice(0, 64) + (record.quote.trim().length > 64 ? "\u2026" : "");
+        titleEl.createSpan({ cls: "sv-g-collapsed-quote-inline", text: ` \u201C${q}\u201D` });
+      }
+    }
+    const meta = head.createDiv({ cls: "sv-g-collapsed-meta" });
+    const thumbUrl = record.imageDataUrl || firstAssistant?.images?.[0]?.dataUrl;
+    if (thumbUrl) {
+      const ic = meta.createSpan({ cls: "sv-g-img-badge" });
+      (0, import_obsidian5.setIcon)(ic, "image");
+    }
+    if (followUpCount > 0) {
+      meta.createSpan({ cls: "sv-g-follow-badge", text: `+${followUpCount}` });
+    }
     if (para) {
-      const cite = top.createEl("button", {
+      const cite = meta.createEl("button", {
         cls: "cite",
         text: `\xB6${para}`,
-        attr: { type: "button" }
+        attr: { type: "button", title: zh ? "\u8DF3\u56DE\u539F\u6587\u6BB5\u843D" : "Jump to paragraph" }
       });
       cite.addEventListener("click", (e) => {
         e.stopPropagation();
         cb.onJumpPara(para);
       });
     }
-    if (followUpCount > 0) {
-      top.createSpan({ cls: "sv-g-follow-badge", text: `+${followUpCount}` });
-    }
-    if (firstAssistant?.images?.length) {
-      const ic = top.createSpan({ cls: "sv-g-img-badge" });
-      (0, import_obsidian5.setIcon)(ic, "image");
-    }
-    const previewTitle = record.question?.trim() || (record.quote ? `\xAB${record.quote.trim().slice(0, 72)}${record.quote.length > 72 ? "\u2026" : ""}\xBB` : actionLabel);
-    card.createDiv({ cls: "sv-g-collapsed-title", text: previewTitle });
     if (record.definition) {
       const d = record.definition;
-      card.createDiv({
-        cls: "sv-g-collapsed-gist",
-        text: `${d.word}${d.partOfSpeech ? ` (${d.partOfSpeech})` : ""} \u2014 ${d.native || d.english}`
-      });
+      if (d.native) card.createDiv({ cls: "sv-g-collapsed-gist", text: d.native });
+      if (d.english) card.createDiv({ cls: "sv-g-collapsed-dict-en", text: d.english });
     } else if (record.analysis) {
-      card.createDiv({
-        cls: "sv-g-collapsed-gist",
-        text: record.analysis.translation || record.analysis.simplified
-      });
+      if (record.analysis.translation) {
+        card.createDiv({ cls: "sv-g-collapsed-gist", text: record.analysis.translation });
+      }
+      if (record.analysis.simplified) {
+        card.createDiv({ cls: "sv-g-collapsed-dict-en", text: record.analysis.simplified });
+      }
     } else if (firstAssistant?.loading && !firstAssistant.text) {
       card.createDiv({ cls: "sv-g-collapsed-gist", text: zh ? "\u6B63\u5728\u751F\u6210\u2026" : "Writing\u2026" });
     } else if (firstAssistant?.text) {
       card.createDiv({ cls: "sv-g-collapsed-gist", text: extractGist(firstAssistant.text) });
+    }
+    if (thumbUrl) {
+      const tw = card.createDiv({ cls: "sv-g-collapsed-thumb-wrap" });
+      tw.createEl("img", {
+        cls: "sv-g-collapsed-thumb",
+        attr: { src: thumbUrl, alt: record.quote ?? actionLabel }
+      });
     }
     card.addEventListener("click", () => cb.onActivate());
     return card;
@@ -2503,8 +2808,31 @@ function renderGlossCard(parent, record, store, cb) {
     e.stopPropagation();
     cb.onCollapse();
   });
+  if (record.imageDataUrl) {
+    const fig = card.createDiv({ cls: "sv-g-image-wrap" });
+    const imgEl = fig.createEl("img", {
+      cls: "sv-g-image",
+      attr: { src: record.imageDataUrl, alt: record.quote ?? "Note image" }
+    });
+    if (para) {
+      imgEl.style.cursor = "pointer";
+      imgEl.setAttr("title", zh ? `\u70B9\u51FB\u8DF3\u56DE\u539F\u6587 \xB6${para}` : `Jump to source \xB6${para}`);
+      fig.addEventListener("click", (e) => {
+        e.stopPropagation();
+        cb.onJumpPara(para);
+      });
+    }
+  }
   if (record.quote) {
-    card.createDiv({ cls: "sv-g-quote", text: record.quote.trim() });
+    const qEl = card.createDiv({ cls: "sv-g-quote", text: record.quote.trim() });
+    if (para) {
+      qEl.style.cursor = "pointer";
+      qEl.setAttr("title", zh ? `\u70B9\u51FB\u8DF3\u56DE\u539F\u6587 \xB6${para}` : `Jump to source \xB6${para}`);
+      qEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        cb.onJumpPara(para);
+      });
+    }
   }
   if (record.question) {
     card.createDiv({ cls: "sv-g-question", text: record.question.trim() });
@@ -2528,7 +2856,7 @@ function renderGlossCard(parent, record, store, cb) {
     }
     renderTurnBody(body, turn, zh, cb.onJumpPara);
   });
-  if (record.quote) {
+  if (record.quote && record.action !== "explain_image") {
     const related = card.createDiv({ cls: "related-reading-actions" });
     const switchers = ["explain", "define", "simplify", "illustrate"];
     for (const act of switchers) {
@@ -2661,9 +2989,38 @@ function renderTurnBody(parent, turn, zh, onJumpPara) {
   if (turn.images?.length) {
     for (const img of turn.images) {
       const fig = wrap.createDiv({ cls: "sv-g-image-wrap" });
-      fig.createEl("img", {
+      const el = fig.createEl("img", {
         cls: "sv-g-image",
-        attr: { src: img.dataUrl, alt: img.prompt }
+        attr: {
+          src: img.dataUrl,
+          alt: img.prompt,
+          title: zh ? "\u70B9\u51FB\u653E\u5927\u67E5\u770B" : "Click to enlarge"
+        }
+      });
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openImageLightbox(img.dataUrl, img.prompt, zh);
+      });
+      const actions = fig.createDiv({ cls: "sv-g-image-actions" });
+      const copyBtn = actions.createEl("button", {
+        cls: "sv-g-image-btn",
+        attr: { type: "button", title: zh ? "\u590D\u5236\u56FE\u7247" : "Copy image" }
+      });
+      (0, import_obsidian5.setIcon)(copyBtn.createSpan({ cls: "sv-g-image-btn-ico" }), "copy");
+      copyBtn.createSpan({ text: zh ? "\u590D\u5236" : "Copy" });
+      copyBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void copyImageToClipboard(img.dataUrl, zh);
+      });
+      const saveBtn = actions.createEl("button", {
+        cls: "sv-g-image-btn",
+        attr: { type: "button", title: zh ? "\u4FDD\u5B58\u56FE\u7247" : "Save image" }
+      });
+      (0, import_obsidian5.setIcon)(saveBtn.createSpan({ cls: "sv-g-image-btn-ico" }), "download");
+      saveBtn.createSpan({ text: zh ? "\u4FDD\u5B58" : "Save" });
+      saveBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void saveImageFile(img.dataUrl, zh);
       });
     }
   }
@@ -2865,14 +3222,155 @@ function renderNoteCard(parent, ann, store, cb) {
     }
   });
   ta.value = ann.note ?? "";
+  ta.addEventListener("pointerdown", (e) => e.stopPropagation());
+  ta.addEventListener("click", (e) => e.stopPropagation());
   ta.addEventListener("blur", () => {
     const next = ta.value.trim();
     if (next !== (ann.note ?? "").trim()) {
-      cb.onUpdateNote(next);
+      window.setTimeout(() => cb.onUpdateNote(next), 120);
     }
   });
-  card.addEventListener("click", () => cb.onActivate());
+  card.addEventListener("click", (e) => {
+    if (e.target?.closest("button, a, input, textarea")) return;
+    cb.onActivate();
+  });
   return card;
+}
+async function dataUrlToBlob(dataUrl) {
+  const res = await fetch(dataUrl);
+  return await res.blob();
+}
+async function imageToPngBlob(dataUrl) {
+  if (/^data:image\/png/i.test(dataUrl)) {
+    return dataUrlToBlob(dataUrl);
+  }
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  await new Promise((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error("Image load failed"));
+    img.src = dataUrl;
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth || img.width;
+  canvas.height = img.naturalHeight || img.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas unavailable");
+  ctx.drawImage(img, 0, 0);
+  return await new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (b) => b ? resolve(b) : reject(new Error("PNG encode failed")),
+      "image/png"
+    );
+  });
+}
+async function copyImageToClipboard(dataUrl, zh) {
+  try {
+    if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+      throw new Error("ClipboardItem unsupported");
+    }
+    const pngBlob = await imageToPngBlob(dataUrl);
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+    new import_obsidian5.Notice(zh ? "\u56FE\u7247\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F" : "Image copied to clipboard");
+  } catch {
+    new import_obsidian5.Notice(
+      zh ? "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u76F4\u63A5\u590D\u5236\u56FE\u7247\uFF0C\u8BF7\u70B9\u51FB\u300C\u4FDD\u5B58\u300D" : "Copy not supported here; use Save instead"
+    );
+  }
+}
+async function saveImageFile(dataUrl, zh) {
+  try {
+    const blob = await dataUrlToBlob(dataUrl);
+    const ext = blob.type.includes("png") ? "png" : blob.type.includes("webp") ? "webp" : "jpg";
+    const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[-:T]/g, "").slice(0, 14);
+    const filename = `scholia-diagram-${stamp}.${ext}`;
+    const file = new File([blob], filename, { type: blob.type || "image/jpeg" });
+    const isMobile = document.body.classList.contains("is-mobile");
+    if (isMobile && typeof navigator.share === "function" && navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: filename });
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    new import_obsidian5.Notice(zh ? `\u5DF2\u4FDD\u5B58 ${filename}` : `Saved ${filename}`);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") return;
+    new import_obsidian5.Notice(zh ? "\u4FDD\u5B58\u56FE\u7247\u5931\u8D25" : "Failed to save image");
+  }
+}
+function openImageLightbox(src, alt, zh) {
+  const existing = document.querySelector(".sv-g-lightbox");
+  if (existing) existing.remove();
+  const overlay = document.createElement("div");
+  overlay.className = "sv-g-lightbox";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  const toolbar = document.createElement("div");
+  toolbar.className = "sv-g-lightbox-toolbar";
+  const copyBtn = document.createElement("button");
+  copyBtn.className = "sv-g-lightbox-action";
+  copyBtn.type = "button";
+  (0, import_obsidian5.setIcon)(copyBtn, "copy");
+  copyBtn.createSpan({ text: zh ? "\u590D\u5236" : "Copy" });
+  copyBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    void copyImageToClipboard(src, zh);
+  });
+  const saveBtn = document.createElement("button");
+  saveBtn.className = "sv-g-lightbox-action";
+  saveBtn.type = "button";
+  (0, import_obsidian5.setIcon)(saveBtn, "download");
+  saveBtn.createSpan({ text: zh ? "\u4FDD\u5B58" : "Save" });
+  saveBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    void saveImageFile(src, zh);
+  });
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "sv-g-lightbox-close";
+  closeBtn.type = "button";
+  closeBtn.setAttribute("aria-label", zh ? "\u5173\u95ED\u5927\u56FE" : "Close preview");
+  closeBtn.textContent = "\xD7";
+  toolbar.appendChild(copyBtn);
+  toolbar.appendChild(saveBtn);
+  toolbar.appendChild(closeBtn);
+  const frame = document.createElement("div");
+  frame.className = "sv-g-lightbox-frame";
+  const img = document.createElement("img");
+  img.className = "sv-g-lightbox-img";
+  img.src = src;
+  img.alt = alt || "";
+  let zoomed = false;
+  img.addEventListener("click", (e) => {
+    e.stopPropagation();
+    zoomed = !zoomed;
+    overlay.classList.toggle("is-zoomed", zoomed);
+  });
+  frame.appendChild(img);
+  overlay.appendChild(toolbar);
+  overlay.appendChild(frame);
+  const close = () => {
+    window.removeEventListener("keydown", onKey);
+    overlay.remove();
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+    }
+  };
+  window.addEventListener("keydown", onKey);
+  closeBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    close();
+  });
+  overlay.addEventListener("click", close);
+  document.body.appendChild(overlay);
 }
 
 // src/glossView.ts
@@ -2937,6 +3435,14 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
   focusComposer() {
     this.composerInput?.focus();
   }
+  scrollToCard(id) {
+    requestAnimationFrame(() => {
+      const card = this.contentEl.querySelector(
+        `[data-gloss-id="${id}"], [data-note-id="${id}"]`
+      );
+      card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  }
   triggerBrief() {
     if (!this.currentPath) return;
     this.briefExpanded = true;
@@ -2993,11 +3499,16 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
   }
   render() {
     const root = this.contentEl;
+    const prevStageScroll = root.querySelector(".sv-gm-stage")?.scrollTop ?? 0;
     const prevComposerVal = this.composerInput?.value ?? "";
     const composerFocused = document.activeElement === this.composerInput;
     const activeEl = document.activeElement;
     const focusedFollowupId = activeEl?.classList.contains("sv-g-followup-input") ? activeEl.closest("[data-gloss-id]")?.dataset.glossId : void 0;
     const focusedFollowupVal = focusedFollowupId ? activeEl.value : "";
+    const focusedNoteId = activeEl?.classList.contains("sv-note-textarea") ? activeEl.closest("[data-note-id]")?.dataset.noteId : void 0;
+    const focusedNoteVal = focusedNoteId ? activeEl.value : "";
+    const focusedNoteSelStart = focusedNoteId ? activeEl.selectionStart : null;
+    const focusedNoteSelEnd = focusedNoteId ? activeEl.selectionEnd : null;
     root.empty();
     root.addClass("sv-gloss-root");
     const zh = this.store.settings.lang === "zh";
@@ -3113,6 +3624,11 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
                 void this.store.upsertGloss(g, true);
               }
               this.controller.setActiveId(g.id);
+              void this.controller.jumpToParagraph(
+                this.currentPath,
+                g.fromPara ?? g.atPara,
+                g.quote
+              );
             },
             onCollapse: () => {
               g.collapsed = true;
@@ -3121,7 +3637,7 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
               }
               void this.store.upsertGloss(g);
             },
-            onJumpPara: (p) => void this.controller.jumpToParagraph(this.currentPath, p),
+            onJumpPara: (p) => void this.controller.jumpToParagraph(this.currentPath, p, g.quote),
             onFollowUp: (q, opts) => void this.controller.followUp(g, q, opts),
             onRetry: () => void this.controller.retry(g),
             onStop: () => this.controller.stop(g.id),
@@ -3139,8 +3655,11 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
           const ann = item.data;
           renderNoteCard(list, ann, this.store, {
             isActive: this.controller.getActiveId() === ann.id,
-            onActivate: () => this.controller.setActiveId(ann.id),
-            onJumpPara: (p) => void this.controller.jumpToParagraph(this.currentPath, p),
+            onActivate: () => {
+              this.controller.setActiveId(ann.id);
+              void this.controller.jumpToParagraph(this.currentPath, ann.para, ann.quote);
+            },
+            onJumpPara: (p) => void this.controller.jumpToParagraph(this.currentPath, p, ann.quote),
             onChangeColor: (c) => {
               ann.color = c;
               ann.updatedAt = Date.now();
@@ -3228,6 +3747,9 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
         illustrate: this.illustrateOn
       });
     });
+    if (prevStageScroll > 0) {
+      stage.scrollTop = prevStageScroll;
+    }
     if (composerFocused) {
       input.focus();
     } else if (focusedFollowupId) {
@@ -3237,6 +3759,17 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
       if (targetInput) {
         targetInput.value = focusedFollowupVal;
         targetInput.focus();
+      }
+    } else if (focusedNoteId) {
+      const targetTa = root.querySelector(
+        `[data-note-id="${focusedNoteId}"] .sv-note-textarea`
+      );
+      if (targetTa) {
+        targetTa.value = focusedNoteVal;
+        targetTa.focus();
+        if (focusedNoteSelStart !== null && focusedNoteSelEnd !== null) {
+          targetTa.setSelectionRange(focusedNoteSelStart, focusedNoteSelEnd);
+        }
       }
     }
   }
@@ -3575,8 +4108,8 @@ function createEditorHighlightExtension(store) {
         this.viewRef = view;
         const notePath = view.state.field(import_obsidian7.editorInfoField, false)?.file?.path ?? "";
         const { regex, byKey } = getMatcher(notePath);
-        if (!regex) return import_view.Decoration.none;
-        const builder = new import_state.RangeSetBuilder();
+        const annotations = notePath ? store.getAnnotations(notePath) : [];
+        if (!regex && annotations.length === 0) return import_view.Decoration.none;
         const doc = view.state.doc;
         let frontmatterEnd = 0;
         if (doc.lines >= 2 && doc.line(1).text.trim() === "---") {
@@ -3587,36 +4120,65 @@ function createEditorHighlightExtension(store) {
             }
           }
         }
+        const spans = [];
+        const zh = store.settings.lang === "zh";
         for (const { from, to } of view.visibleRanges) {
           const startPos = Math.max(from, frontmatterEnd);
           if (startPos >= to) continue;
           const slice = doc.sliceString(startPos, to);
-          regex.lastIndex = 0;
-          let m;
-          while ((m = regex.exec(slice)) !== null) {
-            const matched = m[0];
-            const meta = byKey.get(matched.toLowerCase());
-            if (!meta) continue;
-            const absFrom = startPos + m.index;
-            const absTo = absFrom + matched.length;
-            const clsParts = meta.kind === "vocab" ? ["sv-hl-word", `sv-hl-${meta.status}`] : ["sv-ww-ai"];
-            const attrs = {
-              title: meta.tooltip,
-              "data-sv-word": meta.id
-            };
-            if (meta.gloss) {
-              clsParts.push("sv-ww-cm");
-              attrs["data-sv-gloss"] = meta.gloss;
+          if (regex) {
+            regex.lastIndex = 0;
+            let m;
+            while ((m = regex.exec(slice)) !== null) {
+              const matched = m[0];
+              const meta = byKey.get(matched.toLowerCase());
+              if (!meta) continue;
+              const absFrom = startPos + m.index;
+              const absTo = absFrom + matched.length;
+              const clsParts = meta.kind === "vocab" ? ["sv-hl-word", `sv-hl-${meta.status}`] : ["sv-ww-ai"];
+              const attrs = {
+                title: meta.tooltip,
+                "data-sv-word": meta.id
+              };
+              if (meta.gloss) {
+                clsParts.push("sv-ww-cm");
+                attrs["data-sv-gloss"] = meta.gloss;
+              }
+              spans.push({ from: absFrom, to: absTo, cls: clsParts.join(" "), attrs });
             }
-            builder.add(
-              absFrom,
-              absTo,
-              import_view.Decoration.mark({
-                class: clsParts.join(" "),
-                attributes: attrs
-              })
-            );
           }
+          for (const ann of annotations) {
+            const q = ann.quote.trim();
+            if (q.length < 2) continue;
+            let idx = 0;
+            while ((idx = slice.indexOf(q, idx)) !== -1) {
+              const absFrom = startPos + idx;
+              const absTo = absFrom + q.length;
+              spans.push({
+                from: absFrom,
+                to: absTo,
+                cls: `sv-ann-hl sv-ann-${ann.color}`,
+                attrs: {
+                  "data-sv-ann-id": ann.id,
+                  title: ann.note?.trim() ? ann.note.trim() : zh ? "Scholia \u6279\u6CE8\uFF08\u70B9\u51FB\u67E5\u770B\uFF09" : "Scholia annotation (click to view)"
+                }
+              });
+              idx += q.length;
+            }
+          }
+        }
+        if (spans.length === 0) return import_view.Decoration.none;
+        spans.sort((a, b) => a.from - b.from || a.to - b.to);
+        const builder = new import_state.RangeSetBuilder();
+        for (const s of spans) {
+          builder.add(
+            s.from,
+            s.to,
+            import_view.Decoration.mark({
+              class: s.cls,
+              attributes: s.attrs
+            })
+          );
         }
         return builder.finish();
       }
@@ -3640,6 +4202,65 @@ var SKIP_TAGS = /* @__PURE__ */ new Set([
   "RT"
 ]);
 function highlightReadingContainer(container, store, notePath) {
+  const annotations = notePath ? store.getAnnotations(notePath) : [];
+  const zh = store.settings.lang === "zh";
+  if (annotations.length > 0) {
+    const validAnns = annotations.filter((a) => a.quote.trim().length >= 2);
+    if (validAnns.length > 0) {
+      const annWalker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          const parent = node.parentElement;
+          if (!parent) return NodeFilter.FILTER_REJECT;
+          if (parent.closest(".sv-ann-hl, .frontmatter, .metadata-container, code, pre")) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          if (SKIP_TAGS.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
+          return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        }
+      });
+      const annNodes = [];
+      let curAnn;
+      while (curAnn = annWalker.nextNode()) {
+        annNodes.push(curAnn);
+      }
+      for (const node of annNodes) {
+        const text = node.nodeValue ?? "";
+        const hits = [];
+        for (const ann of validAnns) {
+          const q = ann.quote.trim();
+          let idx = 0;
+          while ((idx = text.indexOf(q, idx)) !== -1) {
+            hits.push({ start: idx, end: idx + q.length, ann });
+            idx += q.length;
+          }
+        }
+        if (hits.length === 0) continue;
+        hits.sort((a, b) => a.start - b.start || b.end - a.end);
+        const frag = document.createDocumentFragment();
+        let cursor = 0;
+        for (const h of hits) {
+          if (h.start < cursor) continue;
+          if (h.start > cursor) {
+            frag.appendChild(document.createTextNode(text.slice(cursor, h.start)));
+          }
+          const span = document.createElement("span");
+          span.className = `sv-ann-hl sv-ann-${h.ann.color}`;
+          span.setAttribute("data-sv-ann-id", h.ann.id);
+          span.setAttribute(
+            "title",
+            h.ann.note?.trim() ? h.ann.note.trim() : zh ? "Scholia \u6279\u6CE8\uFF08\u70B9\u51FB\u67E5\u770B\uFF09" : "Scholia annotation (click to view)"
+          );
+          span.textContent = text.slice(h.start, h.end);
+          frag.appendChild(span);
+          cursor = h.end;
+        }
+        if (cursor < text.length) {
+          frag.appendChild(document.createTextNode(text.slice(cursor)));
+        }
+        node.parentNode?.replaceChild(frag, node);
+      }
+    }
+  }
   const { regex, byKey } = buildMatcher(store, notePath);
   if (!regex) return;
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
@@ -3712,7 +4333,9 @@ function refreshAllReadingViews(app, store) {
     if (!(view instanceof import_obsidian7.MarkdownView)) continue;
     const previewEl = view.previewMode?.containerEl;
     if (!previewEl) continue;
-    const existing = previewEl.querySelectorAll("ruby.sv-ww-ruby, span.sv-hl-word");
+    const existing = previewEl.querySelectorAll(
+      "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai, span.sv-ann-hl"
+    );
     const parents = /* @__PURE__ */ new Set();
     existing.forEach((el) => {
       const parent = el.parentNode;
@@ -3759,7 +4382,12 @@ var LensController = class {
       if (pe.pointerType) this.lastPointerType = pe.pointerType;
       const target = ev.target;
       this.mouseDownInside = Boolean(this.el && target && this.el.contains(target));
-      if (!this.mouseDownInside) {
+      if (this.mouseDownInside) {
+        if (this.selTimer !== null) {
+          window.clearTimeout(this.selTimer);
+          this.selTimer = null;
+        }
+      } else {
         this.moreOpen = false;
         this.hide();
       }
@@ -5576,7 +6204,7 @@ var ScholiaSettingTab = class extends import_obsidian10.PluginSettingTab {
         await this.store.save();
       })
     );
-    new import_obsidian10.Setting(containerEl).setName(
+    const apiKeySetting = new import_obsidian10.Setting(containerEl).setName(
       preset.requiresApiKey ? "API key" : zh ? "API key\uFF08\u53EF\u9009\uFF09" : "API key (optional)"
     ).setDesc(
       preset.requiresApiKey ? zh ? `\u4EC5\u4FDD\u5B58\u5728\u672C\u5730 Obsidian \u63D2\u4EF6 data.json \u4E2D\uFF0C\u6309\u670D\u52A1\u5546\u5206\u522B\u4FDD\u5B58\u3002` : `Stored locally in Obsidian plugin data.json (saved separately per provider).` : zh ? `\u672C\u5730 Ollama / \u672C\u5730\u517C\u5BB9\u670D\u52A1\u65E0\u9700\u586B\u5199\uFF1B\u82E5\u63A5\u53E3\u9700\u8981\u9274\u6743\u518D\u586B\u5199\u3002` : `Leave empty for local Ollama/vLLM/LM Studio; fill only if your endpoint requires auth.`
@@ -5595,6 +6223,11 @@ var ScholiaSettingTab = class extends import_obsidian10.PluginSettingTab {
         this.display();
       });
     });
+    if (preset.apiKeyUrl) {
+      apiKeySetting.addButton(
+        (b) => b.setButtonText(zh ? "\u83B7\u53D6 Key \u2197" : "Get Key \u2197").onClick(() => window.open(preset.apiKeyUrl, "_blank", "noopener"))
+      );
+    }
     new import_obsidian10.Setting(containerEl).setName(zh ? "\u63A5\u53E3\u5730\u5740 (Base URL)" : "Base URL").setDesc(
       zh ? `\u9ED8\u8BA4\u5730\u5740\uFF1A${preset.defaultBaseUrl}` : `Default: ${preset.defaultBaseUrl}`
     ).addText(
@@ -5670,22 +6303,34 @@ var ScholiaSettingTab = class extends import_obsidian10.PluginSettingTab {
         await this.store.save();
       })
     );
-    new import_obsidian10.Setting(containerEl).setName(zh ? "\u8054\u7F51\u641C\u7D22 API\uFF08\u7528\u4E8E Check \u6838\u67E5\u4E0E\u63D0\u95EE\uFF09" : "Web Search API (Fact-check & Ask)").setHeading();
-    new import_obsidian10.Setting(containerEl).setName(zh ? "\u641C\u7D22\u670D\u52A1\u5546" : "Web search provider").addDropdown(
-      (d) => d.addOption("none", zh ? "\u672A\u542F\u7528" : "Disabled").addOption("tavily", "Tavily").addOption("exa", "Exa").addOption("serper", "Serper (Google)").addOption("custom", zh ? "\u81EA\u5B9A\u4E49 JSON \u63A5\u53E3" : "Custom JSON endpoint").setValue(s.webSearchProvider).onChange(async (v) => {
+    new import_obsidian10.Setting(containerEl).setName(zh ? "\u8054\u7F51\u641C\u7D22\uFF08\u7528\u4E8E Check \u6838\u67E5\u4E0E\u63D0\u95EE\uFF09" : "Web Search (Fact-check & Ask)").setHeading();
+    new import_obsidian10.Setting(containerEl).setName(zh ? "\u641C\u7D22\u670D\u52A1\u5546" : "Web search provider").setDesc(
+      zh ? "\u9ED8\u8BA4\u4F7F\u7528\u5185\u7F6E\u514D\u8D39\u8054\u7F51\uFF08DuckDuckGo + Wikipedia\uFF0C\u65E0\u9700 API Key\uFF09\uFF1B\u4E5F\u53EF\u6309\u9700\u5207\u6362\u81F3 Tavily / Exa / Serper\u3002" : "Uses built-in free search (DuckDuckGo + Wikipedia, no API key required) by default."
+    ).addDropdown(
+      (d) => d.addOption("free", zh ? "\u5185\u7F6E\u514D\u8D39\u8054\u7F51\uFF08\u65E0\u9700 API Key\uFF09" : "Built-in Free (no API key)").addOption("tavily", "Tavily").addOption("exa", "Exa").addOption("serper", "Serper (Google)").addOption("custom", zh ? "\u81EA\u5B9A\u4E49 JSON \u63A5\u53E3" : "Custom JSON endpoint").addOption("none", zh ? "\u5173\u95ED\u8054\u7F51" : "Disabled").setValue(s.webSearchProvider).onChange(async (v) => {
         s.webSearchProvider = v;
         await this.store.save();
         this.display();
       })
     );
-    if (s.webSearchProvider !== "none") {
-      new import_obsidian10.Setting(containerEl).setName("Web Search API Key").addText((tx) => {
+    if (s.webSearchProvider !== "none" && s.webSearchProvider !== "free") {
+      const searchKeyUrl = {
+        tavily: "https://app.tavily.com/home",
+        exa: "https://dashboard.exa.ai/api-keys",
+        serper: "https://serper.dev/api-key"
+      };
+      const wsKeySetting = new import_obsidian10.Setting(containerEl).setName("Web Search API Key").addText((tx) => {
         tx.inputEl.type = "password";
         tx.setPlaceholder("tvly-... / exa-... / ...").setValue(s.webSearchApiKey).onChange(async (v) => {
           s.webSearchApiKey = v.trim();
           await this.store.save();
         });
       });
+      if (searchKeyUrl[s.webSearchProvider]) {
+        wsKeySetting.addButton(
+          (b) => b.setButtonText(zh ? "\u83B7\u53D6 Key \u2197" : "Get Key \u2197").onClick(() => window.open(searchKeyUrl[s.webSearchProvider], "_blank", "noopener"))
+        );
+      }
       new import_obsidian10.Setting(containerEl).setName(zh ? "\u641C\u7D22\u63A5\u53E3\u5730\u5740\uFF08\u53EF\u9009\uFF09" : "Web Search Base URL (optional)").setDesc(
         zh ? "\u7559\u7A7A\u5219\u4F7F\u7528\u8BE5\u670D\u52A1\u5546\u9ED8\u8BA4\u5730\u5740\uFF1B\u9009\u62E9\u81EA\u5B9A\u4E49\u63A5\u53E3\u65F6\u5FC5\u586B\u3002" : "Leave blank for provider default; required for custom endpoints."
       ).addText(
@@ -5695,25 +6340,153 @@ var ScholiaSettingTab = class extends import_obsidian10.PluginSettingTab {
         })
       );
     }
+    new import_obsidian10.Setting(containerEl).setName(zh ? "\u8BC6\u56FE / \u56FE\u7247\u89E3\u91CA API\uFF08Explain Image / Vision\uFF09" : "Vision / Explain Image API").setHeading();
+    new import_obsidian10.Setting(containerEl).setName(zh ? "\u8BC6\u56FE\u670D\u52A1\u5546" : "Vision provider").setDesc(
+      zh ? "\u4E3B\u6A21\u578B\u4E0D\u652F\u6301\u770B\u56FE\u65F6\uFF08\u4F8B\u5982 DeepSeek\uFF09\uFF0C\u53EF\u5728\u6B64\u5355\u72EC\u914D\u7F6E\u4E00\u4E2A\u8BC6\u56FE\u6A21\u578B\uFF1B\u4E3B\u6A21\u578B\u5DF2\u652F\u6301\u770B\u56FE\u5219\u4FDD\u6301\u201C\u8DDF\u968F\u4E3B\u6A21\u578B\u201D\u3002" : "Use a separate vision model if your primary chat model is text-only (e.g. DeepSeek)."
+    ).addDropdown(
+      (d) => d.addOption("shared", zh ? "\u8DDF\u968F\u4E3B AI \u6A21\u578B\uFF08\u9ED8\u8BA4\uFF09" : "Use primary AI model (default)").addOption("openai", "OpenAI (GPT-4.1 / GPT-4o / GPT-5.4)").addOption("qwen", "\u963F\u91CC\u4E91\u767E\u70BC \xB7 \u901A\u4E49\u5343\u95EE (Qwen-VL)").addOption("siliconflow", "\u7845\u57FA\u6D41\u52A8 \xB7 SiliconFlow (Qwen3-VL)").addOption("gemini", "Google Gemini (Vision)").addOption("custom", zh ? "\u81EA\u5B9A\u4E49 OpenAI \u517C\u5BB9\u8BC6\u56FE\u63A5\u53E3" : "Custom OpenAI-compatible Vision").setValue(s.visionProvider).onChange(async (v) => {
+        s.visionProvider = v;
+        await this.store.save();
+        this.display();
+      })
+    );
+    if (s.visionProvider !== "shared") {
+      const visionKeyUrls = {
+        openai: "https://platform.openai.com/api-keys",
+        qwen: "https://bailian.console.aliyun.com/?apiKey=1#/api-key",
+        siliconflow: "https://cloud.siliconflow.cn/account/ak",
+        gemini: "https://aistudio.google.com/apikey"
+      };
+      const visionBaseDefaults = {
+        openai: "https://api.openai.com/v1",
+        qwen: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        siliconflow: "https://api.siliconflow.cn/v1",
+        gemini: "https://generativelanguage.googleapis.com/v1beta/openai"
+      };
+      const visionPresets = {
+        openai: [
+          { id: "gpt-4.1-mini", label: "GPT-4.1 mini (\u63A8\u8350)" },
+          { id: "gpt-4.1", label: "GPT-4.1" },
+          { id: "gpt-4o", label: "GPT-4o" },
+          { id: "gpt-5.4-mini", label: "GPT-5.4 mini" }
+        ],
+        qwen: [
+          { id: "qwen3-vl-plus", label: "Qwen3 VL Plus (\u63A8\u8350)" },
+          { id: "qwen3-vl-flash", label: "Qwen3 VL Flash" },
+          { id: "qwen-vl-max", label: "Qwen VL Max" }
+        ],
+        siliconflow: [
+          { id: "Qwen/Qwen3-VL-32B-Instruct", label: "Qwen3 VL 32B Instruct (\u63A8\u8350)" },
+          { id: "Qwen/Qwen3-VL-8B-Instruct", label: "Qwen3 VL 8B Instruct" }
+        ],
+        gemini: [
+          { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (\u63A8\u8350)" },
+          { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
+          { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite" }
+        ]
+      };
+      const vKeySetting = new import_obsidian10.Setting(containerEl).setName("Vision API Key").addText((tx) => {
+        tx.inputEl.type = "password";
+        tx.setPlaceholder("sk-... / AIza...").setValue(s.visionApiKey).onChange(async (v) => {
+          s.visionApiKey = v.trim();
+          await this.store.save();
+        });
+      });
+      if (visionKeyUrls[s.visionProvider]) {
+        vKeySetting.addButton(
+          (b) => b.setButtonText(zh ? "\u83B7\u53D6 Key \u2197" : "Get Key \u2197").onClick(() => window.open(visionKeyUrls[s.visionProvider], "_blank", "noopener"))
+        );
+      }
+      const vPresets = visionPresets[s.visionProvider] ?? [];
+      if (vPresets.length > 0) {
+        const curVModel = s.visionModel.trim() || vPresets[0].id;
+        const matchedV = vPresets.some((p) => p.id === curVModel);
+        new import_obsidian10.Setting(containerEl).setName(zh ? "\u8BC6\u56FE\u6A21\u578B\u9884\u8BBE" : "Vision model preset").addDropdown((d) => {
+          for (const p of vPresets) d.addOption(p.id, p.label);
+          d.addOption(CUSTOM_MODEL_VALUE, zh ? "\u81EA\u5B9A\u4E49\u6A21\u578B ID\u2026" : "Custom model ID\u2026");
+          d.setValue(matchedV ? curVModel : CUSTOM_MODEL_VALUE).onChange(async (v) => {
+            if (v === CUSTOM_MODEL_VALUE) return;
+            s.visionModel = v;
+            await this.store.save();
+            this.display();
+          });
+        });
+      }
+      new import_obsidian10.Setting(containerEl).setName(zh ? "\u8BC6\u56FE\u6A21\u578B\u540D\u79F0 (Model ID)" : "Vision model ID").addText(
+        (tx) => tx.setPlaceholder(vPresets[0]?.id || "gpt-4.1-mini").setValue(s.visionModel).onChange(async (v) => {
+          s.visionModel = v.trim();
+          await this.store.save();
+        })
+      );
+      new import_obsidian10.Setting(containerEl).setName(zh ? "\u8BC6\u56FE\u63A5\u53E3\u5730\u5740 (Base URL)" : "Vision Base URL").addText(
+        (tx) => tx.setPlaceholder(visionBaseDefaults[s.visionProvider] || "https://api.openai.com/v1").setValue(s.visionBaseUrl).onChange(async (v) => {
+          s.visionBaseUrl = v.trim();
+          await this.store.save();
+        })
+      );
+    }
     new import_obsidian10.Setting(containerEl).setName(zh ? "AI \u751F\u56FE API\uFF08\u7528\u4E8E Illustrate \u914D\u56FE\u89E3\u91CA\uFF09" : "Image Generation API (Illustrate)").setHeading();
     new import_obsidian10.Setting(containerEl).setName(zh ? "\u751F\u56FE\u670D\u52A1\u5546" : "Image generation provider").addDropdown(
-      (d) => d.addOption("none", zh ? "\u672A\u542F\u7528" : "Disabled").addOption("openai", "OpenAI Images (DALL\xB7E / gpt-image)").addOption("siliconflow", "SiliconFlow / \u7845\u57FA\u6D41\u52A8 (Kolors / FLUX)").addOption("gemini", "Google Gemini Imagen").addOption("custom", zh ? "\u81EA\u5B9A\u4E49 OpenAI \u517C\u5BB9 /images/generations" : "Custom /images/generations").setValue(s.imageGenProvider).onChange(async (v) => {
+      (d) => d.addOption("none", zh ? "\u672A\u542F\u7528" : "Disabled").addOption("openai", "OpenAI Images (DALL\xB7E / gpt-image)").addOption("siliconflow", "SiliconFlow / \u7845\u57FA\u6D41\u52A8 (Kolors / FLUX)").addOption("gemini", "Google Gemini Images").addOption("custom", zh ? "\u81EA\u5B9A\u4E49 OpenAI \u517C\u5BB9 /images/generations" : "Custom /images/generations").setValue(s.imageGenProvider).onChange(async (v) => {
         s.imageGenProvider = v;
         await this.store.save();
         this.display();
       })
     );
     if (s.imageGenProvider !== "none") {
-      new import_obsidian10.Setting(containerEl).setName("Image API Key").addText((tx) => {
+      const imgKeyUrls = {
+        openai: "https://platform.openai.com/api-keys",
+        siliconflow: "https://cloud.siliconflow.cn/account/ak",
+        gemini: "https://aistudio.google.com/apikey"
+      };
+      const imgPresets = {
+        openai: [
+          { id: "gpt-image-1", label: "gpt-image-1 (\u63A8\u8350)" },
+          { id: "dall-e-3", label: "dall-e-3" },
+          { id: "dall-e-2", label: "dall-e-2" }
+        ],
+        siliconflow: [
+          { id: "Kwai-Kolors/Kolors", label: "Kwai-Kolors/Kolors (\u514D\u8D39/\u63A8\u8350)" },
+          { id: "black-forest-labs/FLUX.1-schnell", label: "FLUX.1-schnell (\u6781\u901F)" },
+          { id: "black-forest-labs/FLUX.1-dev", label: "FLUX.1-dev" }
+        ],
+        gemini: [
+          { id: "gemini-3.1-flash-image-preview", label: "gemini-3.1-flash-image-preview (\u63A8\u8350)" },
+          { id: "gemini-2.5-flash-image", label: "gemini-2.5-flash-image" },
+          { id: "gemini-3-pro-image-preview", label: "gemini-3-pro-image-preview" },
+          { id: "imagen-4.0-generate-001", label: "imagen-4.0-generate-001" }
+        ]
+      };
+      const imgKeySetting = new import_obsidian10.Setting(containerEl).setName("Image API Key").addText((tx) => {
         tx.inputEl.type = "password";
         tx.setPlaceholder("sk-... / AIza...").setValue(s.imageGenApiKey).onChange(async (v) => {
           s.imageGenApiKey = v.trim();
           await this.store.save();
         });
       });
+      if (imgKeyUrls[s.imageGenProvider]) {
+        imgKeySetting.addButton(
+          (b) => b.setButtonText(zh ? "\u83B7\u53D6 Key \u2197" : "Get Key \u2197").onClick(() => window.open(imgKeyUrls[s.imageGenProvider], "_blank", "noopener"))
+        );
+      }
+      const presets = imgPresets[s.imageGenProvider] ?? [];
+      if (presets.length > 0) {
+        const curImgModel = s.imageGenModel.trim() || presets[0].id;
+        const matchedImg = presets.some((p) => p.id === curImgModel);
+        new import_obsidian10.Setting(containerEl).setName(zh ? "\u751F\u56FE\u6A21\u578B\u9884\u8BBE" : "Image model preset").addDropdown((d) => {
+          for (const p of presets) d.addOption(p.id, p.label);
+          d.addOption(CUSTOM_MODEL_VALUE, zh ? "\u81EA\u5B9A\u4E49\u6A21\u578B ID\u2026" : "Custom model ID\u2026");
+          d.setValue(matchedImg ? curImgModel : CUSTOM_MODEL_VALUE).onChange(async (v) => {
+            if (v === CUSTOM_MODEL_VALUE) return;
+            s.imageGenModel = v;
+            await this.store.save();
+            this.display();
+          });
+        });
+      }
       new import_obsidian10.Setting(containerEl).setName(zh ? "\u751F\u56FE\u6A21\u578B\u540D\uFF08\u53EF\u9009\uFF09" : "Image model (optional)").addText(
         (tx) => tx.setPlaceholder(
-          s.imageGenProvider === "siliconflow" ? "Kwai-Kolors/Kolors" : s.imageGenProvider === "gemini" ? "imagen-3.0-generate-002" : "dall-e-3"
+          s.imageGenProvider === "siliconflow" ? "Kwai-Kolors/Kolors" : s.imageGenProvider === "gemini" ? "gemini-3.1-flash-image-preview" : "gpt-image-1"
         ).setValue(s.imageGenModel).onChange(async (v) => {
           s.imageGenModel = v.trim();
           await this.store.save();
@@ -5750,9 +6523,13 @@ var DEFAULT_SETTINGS = {
   lensEnabled: true,
   glossLength: "normal",
   glossLanguage: "zh-CN",
-  webSearchProvider: "none",
+  webSearchProvider: "free",
   webSearchApiKey: "",
   webSearchBaseUrl: "",
+  visionProvider: "shared",
+  visionApiKey: "",
+  visionBaseUrl: "",
+  visionModel: "",
   imageGenProvider: "none",
   imageGenApiKey: "",
   imageGenBaseUrl: "",
@@ -5778,6 +6555,9 @@ var VocabStore = class {
       ...raw?.settings ?? {},
       aiProfiles: { ...raw?.settings?.aiProfiles ?? {} }
     };
+    if (this.settings.webSearchProvider === "none" && !this.settings.webSearchApiKey) {
+      this.settings.webSearchProvider = "free";
+    }
     this.entries = Array.isArray(raw?.vocabulary) ? raw.vocabulary : [];
     this.wordWiseCache = raw?.wordWiseCache ?? {};
     this.glosses = raw?.glosses ?? {};
@@ -5791,6 +6571,32 @@ var VocabStore = class {
       apiKey: s.aiApiKey,
       baseUrl: s.aiBaseUrl,
       model: s.aiModel,
+      nativeLanguage: s.nativeLanguage
+    };
+  }
+  getVisionAIConfig() {
+    const s = this.settings;
+    if (s.visionProvider === "shared") {
+      return this.getAIConfig();
+    }
+    const defaultUrls = {
+      openai: "https://api.openai.com/v1",
+      qwen: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      siliconflow: "https://api.siliconflow.cn/v1",
+      gemini: "https://generativelanguage.googleapis.com/v1beta/openai"
+    };
+    const defaultModels = {
+      openai: "gpt-4.1-mini",
+      qwen: "qwen3-vl-plus",
+      siliconflow: "Qwen/Qwen3-VL-32B-Instruct",
+      gemini: "gemini-2.5-flash"
+    };
+    const mappedProvider = s.visionProvider === "openai" || s.visionProvider === "qwen" || s.visionProvider === "siliconflow" || s.visionProvider === "gemini" ? s.visionProvider : "custom";
+    return {
+      provider: mappedProvider,
+      apiKey: s.visionApiKey,
+      baseUrl: s.visionBaseUrl.trim() || defaultUrls[s.visionProvider] || "",
+      model: s.visionModel.trim() || defaultModels[s.visionProvider] || "",
       nativeLanguage: s.nativeLanguage
     };
   }
@@ -6298,6 +7104,7 @@ var VocabItemView = class extends import_obsidian12.ItemView {
     this.filter = "all";
     this.search = "";
     this.limit = 60;
+    this.activeWordId = null;
     this.expandedSources = /* @__PURE__ */ new Set();
     this.unsubscribe = null;
   }
@@ -6502,7 +7309,11 @@ var VocabItemView = class extends import_obsidian12.ItemView {
     }
   }
   renderWordCard(grid, entry, now, t) {
-    const card = grid.createDiv({ cls: "sv-card sv-word-card" });
+    const isActive = this.activeWordId === entry.id;
+    const card = grid.createDiv({
+      cls: `sv-card sv-word-card${isActive ? " is-active" : ""}`,
+      attr: { "data-word-id": entry.id }
+    });
     const word = displayWord(entry);
     const d = entry.definition;
     const top = card.createDiv({ cls: "sv-wc-top" });
@@ -6513,19 +7324,30 @@ var VocabItemView = class extends import_obsidian12.ItemView {
     const topActions = top.createDiv({ cls: "sv-wc-actions" });
     const speakBtn = topActions.createEl("button", {
       cls: "sv-icon-btn",
-      attr: { "aria-label": "Speak" }
+      attr: { type: "button", "aria-label": "Speak", title: this.store.settings.lang === "zh" ? "\u6717\u8BFB" : "Pronounce" }
     });
     (0, import_obsidian12.setIcon)(speakBtn, "volume-2");
-    speakBtn.addEventListener("click", () => {
+    speakBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       SoundFX.playTap();
       Speech.say(word, this.store.settings.accent, false);
     });
+    const practiceOneBtn = topActions.createEl("button", {
+      cls: "sv-icon-btn",
+      attr: { type: "button", "aria-label": "Practice", title: this.store.settings.lang === "zh" ? "\u7EC3\u4E60\u6B64\u8BCD" : "Practice word" }
+    });
+    (0, import_obsidian12.setIcon)(practiceOneBtn, "headphones");
+    practiceOneBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.startPractice([entry]);
+    });
     const delBtn = topActions.createEl("button", {
       cls: "sv-icon-btn sv-icon-danger",
-      attr: { "aria-label": "Delete" }
+      attr: { type: "button", "aria-label": "Delete", title: this.store.settings.lang === "zh" ? "\u5220\u9664" : "Delete" }
     });
-    (0, import_obsidian12.setIcon)(delBtn, "x");
-    delBtn.addEventListener("click", async () => {
+    (0, import_obsidian12.setIcon)(delBtn, "trash-2");
+    delBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
       await this.store.deleteWord(entry.id);
     });
     const display = this.store.settings.display;
@@ -6562,19 +7384,24 @@ var VocabItemView = class extends import_obsidian12.ItemView {
           const label = s.title || s.articleId;
           const linkBtn = box.createEl("button", {
             cls: "sv-wc-source-link",
-            attr: { title: label, "aria-label": label }
+            attr: { type: "button", title: label, "aria-label": label }
           });
           linkBtn.createSpan({ cls: "sv-wc-source-title", text: label });
           linkBtn.createSpan({ cls: "sv-wc-source-arrow", text: "\u2197" });
-          linkBtn.addEventListener("click", () => void this.openSource(s));
+          linkBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            void this.openSource(s);
+          });
         }
       }
       if (entry.sources.length > 1) {
         const toggleBtn = srcWrap.createEl("button", {
           cls: "sv-btn sv-btn-text sv-btn-xs",
+          attr: { type: "button" },
           text: expanded ? t("vocab.fewerSources") : t("vocab.moreSources", { count: entry.sources.length - 1 })
         });
-        toggleBtn.addEventListener("click", () => {
+        toggleBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
           if (expanded) this.expandedSources.delete(entry.id);
           else this.expandedSources.add(entry.id);
           this.render();
@@ -6588,9 +7415,13 @@ var VocabItemView = class extends import_obsidian12.ItemView {
       const active = entry.status === s;
       const btn = statusRow.createEl("button", {
         cls: `sv-status-chip ${active ? `is-active sv-status-${s}` : ""}`,
+        attr: { type: "button" },
         text: t(`vocab.status.${s}`)
       });
-      btn.addEventListener("click", () => void this.store.setStatus(s, entry.id));
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void this.store.setStatus(s, entry.id);
+      });
     }
     const pct = Math.round(retention(entry, now) * 100);
     const due = isDue(entry, now);
@@ -6611,6 +7442,13 @@ var VocabItemView = class extends import_obsidian12.ItemView {
       cls: `sv-memory-badge ${due ? "is-due" : "is-fresh"}`,
       text: `\u25CF ${badgeText}`
     });
+    card.addEventListener("click", (e) => {
+      if (e.target?.closest("button, a, input")) return;
+      this.activeWordId = this.activeWordId === entry.id ? null : entry.id;
+      grid.querySelectorAll(".sv-word-card").forEach((el) => {
+        el.toggleClass("is-active", el.dataset.wordId === this.activeWordId);
+      });
+    });
   }
 };
 
@@ -6619,6 +7457,8 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
   constructor() {
     super(...arguments);
     this.scanningWordWise = false;
+    this.imgExplainPill = null;
+    this.imgExplainTarget = null;
   }
   async onload() {
     this.store = new VocabStore(
@@ -6782,31 +7622,62 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
       const sel = window.getSelection();
       if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
       const rawTarget = ev.target;
+      const md = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
+      if (!md?.file) return;
       const wordEl = rawTarget?.closest(
         "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai"
       );
-      if (!wordEl) return;
-      const md = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
-      if (!md?.file) return;
-      let word = "";
-      if (wordEl.tagName === "RUBY") {
-        wordEl.childNodes.forEach((n) => {
-          if (n.nodeType === Node.TEXT_NODE) word += n.nodeValue ?? "";
-        });
-        word = word.trim();
-      } else {
-        word = (wordEl.textContent ?? "").trim();
+      if (wordEl) {
+        let word = "";
+        if (wordEl.tagName === "RUBY") {
+          wordEl.childNodes.forEach((n) => {
+            if (n.nodeType === Node.TEXT_NODE) word += n.nodeValue ?? "";
+          });
+          word = word.trim();
+        } else {
+          word = (wordEl.textContent ?? "").trim();
+        }
+        if (!word) word = (wordEl.dataset.svWord ?? "").trim();
+        if (!word) return;
+        const line = md.getMode() === "source" ? md.editor.getCursor("from").line + 1 : void 0;
+        void this.openWordWiseDictionaryGloss(md.file.path, word, line);
+        return;
       }
-      if (!word) word = (wordEl.dataset.svWord ?? "").trim();
-      if (!word) return;
-      const line = md.getMode() === "source" ? md.editor.getCursor("from").line + 1 : void 0;
-      void this.openWordWiseDictionaryGloss(md.file.path, word, line);
+      const annEl = rawTarget?.closest("span.sv-ann-hl");
+      const annId = annEl?.dataset.svAnnId;
+      if (annId) {
+        void (async () => {
+          const view = await this.activateGlossMarginView(md.file.path);
+          this.glossController.setActiveId(annId);
+          view?.scrollToCard(annId);
+        })();
+      }
     });
     this.registerEvent(
       this.app.workspace.on("editor-menu", (menu, editor, view) => {
-        const target = this.getEditorWordContext(editor, view instanceof import_obsidian13.MarkdownView ? view : null);
-        if (!target || !target.word || target.word.length > 60) return;
+        const mdView = view instanceof import_obsidian13.MarkdownView ? view : null;
         const zh = this.store.settings.lang === "zh";
+        const selected = editor.getSelection().trim();
+        if (selected.length >= 2 && mdView?.file) {
+          const filePath = mdView.file.path;
+          const line = editor.getCursor("from").line + 1;
+          menu.addItem((item) => {
+            item.setTitle(zh ? "\u{1F58D}\uFE0F Scholia \u9AD8\u4EAE\u6279\u6CE8" : "\u{1F58D}\uFE0F Scholia Highlight & Note").setIcon("highlighter").onClick(() => {
+              void (async () => {
+                const gView = await this.activateGlossMarginView(filePath);
+                const ann = await this.glossController.addOrToggleAnnotation(
+                  filePath,
+                  selected,
+                  "yellow",
+                  line
+                );
+                gView?.scrollToCard(ann.id);
+              })();
+            });
+          });
+        }
+        const target = this.getEditorWordContext(editor, mdView);
+        if (!target || !target.word || target.word.length > 60) return;
         menu.addItem((item) => {
           item.setTitle(
             zh ? `\u26A1 \u4E00\u952E\u6536\u85CF \u201C${target.word}\u201D` : `\u26A1 Quick save \u201C${target.word}\u201D`
@@ -6818,6 +7689,22 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
     );
     this.registerDomEvent(document, "contextmenu", (ev) => {
       const el = ev.target;
+      const imgEl = el?.closest("img:not(.sv-g-image)");
+      if (imgEl && imgEl.closest(".markdown-preview-view, .cm-editor")) {
+        const md = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
+        if (md?.file) {
+          ev.preventDefault();
+          const zh2 = this.store.settings.lang === "zh";
+          const menu2 = new import_obsidian13.Menu();
+          menu2.addItem((item) => {
+            item.setTitle(zh2 ? "\u{1F5BC}\uFE0F Scholia \u89E3\u91CA\u56FE\u7247" : "\u{1F5BC}\uFE0F Scholia Explain Image").setIcon("sparkles").onClick(() => {
+              void this.explainNoteImage(imgEl, md.file.path);
+            });
+          });
+          menu2.showAtMouseEvent(ev);
+          return;
+        }
+      }
       if (!el?.closest(".markdown-preview-view")) return;
       const target = this.getReadingViewWordContext(ev);
       if (!target || !target.word || target.word.length > 60) return;
@@ -6841,6 +7728,29 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
         });
       }
       menu.showAtMouseEvent(ev);
+    });
+    this.registerDomEvent(document, "pointerover", (ev) => {
+      if (ev.pointerType !== "mouse") return;
+      const imgEl = ev.target?.closest(
+        ".markdown-preview-view img:not(.sv-g-image), .cm-editor img:not(.sv-g-image)"
+      );
+      if (imgEl) {
+        this.showImageExplainPill(imgEl);
+      } else if (!ev.target?.closest(".sv-img-explain-pill")) {
+        this.hideImageExplainPill();
+      }
+    });
+    this.registerDomEvent(document, "click", (ev) => {
+      const target = ev.target;
+      if (target?.closest(".sv-img-explain-pill")) return;
+      const imgEl = target?.closest(
+        ".markdown-preview-view img:not(.sv-g-image), .cm-editor img:not(.sv-g-image)"
+      );
+      if (imgEl) {
+        this.showImageExplainPill(imgEl);
+      } else {
+        this.hideImageExplainPill();
+      }
     });
     const editorHL = createEditorHighlightExtension(this.store);
     this.registerEditorExtension(editorHL.extension);
@@ -7082,6 +7992,95 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
   }
   async onunload() {
     this.lensController?.destroy();
+    this.hideImageExplainPill();
+  }
+  showImageExplainPill(imgEl) {
+    const md = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
+    if (!md?.file) return;
+    const rect = imgEl.getBoundingClientRect();
+    if (rect.width < 48 || rect.height < 48) return;
+    this.imgExplainTarget = imgEl;
+    const zh = this.store.settings.lang === "zh";
+    if (!this.imgExplainPill) {
+      const btn = document.body.createEl("button", {
+        cls: "sv-img-explain-pill",
+        text: zh ? "\u2728 \u89E3\u91CA\u56FE\u7247" : "\u2728 Explain image",
+        attr: { type: "button" }
+      });
+      btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const target = this.imgExplainTarget;
+        const activeMd = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
+        this.hideImageExplainPill();
+        if (target && activeMd?.file) {
+          void this.explainNoteImage(target, activeMd.file.path);
+        }
+      });
+      this.imgExplainPill = btn;
+    } else {
+      this.imgExplainPill.setText(zh ? "\u2728 \u89E3\u91CA\u56FE\u7247" : "\u2728 Explain image");
+    }
+    const pill = this.imgExplainPill;
+    pill.style.display = "inline-flex";
+    const pw = pill.offsetWidth || 96;
+    const top = Math.max(8, rect.top + 8);
+    const left = Math.max(8, Math.min(window.innerWidth - pw - 8, rect.right - pw - 8));
+    pill.style.top = `${top}px`;
+    pill.style.left = `${left}px`;
+  }
+  hideImageExplainPill() {
+    if (this.imgExplainPill) {
+      this.imgExplainPill.remove();
+      this.imgExplainPill = null;
+    }
+    this.imgExplainTarget = null;
+  }
+  async findImageLineInNote(imgEl, articlePath) {
+    const file = this.app.vault.getAbstractFileByPath(articlePath);
+    if (!(file instanceof import_obsidian13.TFile)) return void 0;
+    const raw = await this.app.vault.cachedRead(file);
+    const lines = raw.split("\n");
+    const alt = (imgEl.getAttribute("alt") || imgEl.alt || "").trim();
+    const embedPath = imgEl.closest("[src], [data-path]")?.getAttribute("data-path")?.trim() || "";
+    const srcAttr = imgEl.getAttribute("src") || imgEl.src || "";
+    const fileName = (() => {
+      try {
+        const clean = (embedPath || srcAttr).split("?")[0].split("#")[0];
+        return decodeURIComponent(clean.split("/").pop() || "");
+      } catch {
+        return "";
+      }
+    })();
+    const needles = [srcAttr, embedPath, fileName, alt].filter((s) => s && s.length >= 3);
+    for (const needle of needles) {
+      const idx = lines.findIndex((l) => l.includes(needle));
+      if (idx >= 0) return idx + 1;
+    }
+    return void 0;
+  }
+  async explainNoteImage(imgEl, articlePath) {
+    const zh = this.store.settings.lang === "zh";
+    const notice = new import_obsidian13.Notice(zh ? "\u6B63\u5728\u8BFB\u53D6\u56FE\u7247\u5E76\u7528 AI \u89E3\u6790\u2026" : "Reading image for AI explanation\u2026", 0);
+    try {
+      const [imageDataUrl, line] = await Promise.all([
+        shrinkImageElementForVision(imgEl),
+        this.findImageLineInNote(imgEl, articlePath)
+      ]);
+      notice.hide();
+      await this.activateGlossMarginView(articlePath);
+      await this.glossController.createAndRunGloss({
+        articlePath,
+        action: "explain_image",
+        imageDataUrl,
+        quote: imgEl.alt?.trim() || void 0,
+        line
+      });
+    } catch (err) {
+      notice.hide();
+      new import_obsidian13.Notice(err instanceof Error ? err.message : String(err));
+    }
   }
   async activateVocabView() {
     const { workspace } = this.app;

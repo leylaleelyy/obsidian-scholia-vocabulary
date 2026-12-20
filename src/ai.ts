@@ -32,6 +32,7 @@ export interface AIProviderPreset {
   defaultModel: string;
   models: AIModelPreset[];
   apiKeyPlaceholder: string;
+  apiKeyUrl?: string;
   requiresApiKey: boolean;
   noteZh: string;
   noteEn: string;
@@ -64,6 +65,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
       { id: "deepseek-reasoner", label: "deepseek-reasoner (R1 推理)" },
     ],
     apiKeyPlaceholder: "sk-...",
+    apiKeyUrl: "https://platform.deepseek.com/api_keys",
     requiresApiKey: true,
     noteZh: "OpenAI 兼容接口，性价比极高，适合高频 Word Wise 扫描与查词。",
     noteEn: "OpenAI-compatible API. Fast and cost-effective for Word Wise and lookups.",
@@ -81,6 +83,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
       { id: "gemini-2.0-flash", label: "gemini-2.0-flash" },
     ],
     apiKeyPlaceholder: "AIza...",
+    apiKeyUrl: "https://aistudio.google.com/apikey",
     requiresApiKey: true,
     noteZh: "原生 Gemini generateContent 接口（也支持填入 .../v1beta/openai 兼容地址）。",
     noteEn: "Native Gemini generateContent API (also supports .../v1beta/openai endpoints).",
@@ -100,6 +103,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
       { id: "o4-mini", label: "o4-mini (推理)" },
     ],
     apiKeyPlaceholder: "sk-...",
+    apiKeyUrl: "https://platform.openai.com/api-keys",
     requiresApiKey: true,
     noteZh: "官方 OpenAI API，支持 GPT-4o / GPT-4.1 / GPT-5 / o4 系列模型。",
     noteEn: "Official OpenAI API supporting GPT-4o, GPT-4.1, GPT-5, and o4 models.",
@@ -118,6 +122,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
       { id: "claude-sonnet-4-20250514", label: "claude-sonnet-4-20250514" },
     ],
     apiKeyPlaceholder: "sk-ant-...",
+    apiKeyUrl: "https://console.anthropic.com/settings/keys",
     requiresApiKey: true,
     noteZh: "原生 Anthropic Messages API，英文语境释义细腻自然。",
     noteEn: "Native Anthropic Messages API with nuanced bilingual definitions.",
@@ -135,6 +140,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
       { id: "anthropic/claude-haiku-4.5", label: "anthropic/claude-haiku-4.5" },
     ],
     apiKeyPlaceholder: "sk-or-...",
+    apiKeyUrl: "https://openrouter.ai/keys",
     requiresApiKey: true,
     noteZh: "一个 Key 调用 Gemini / DeepSeek / OpenAI / Claude 等上百款模型。",
     noteEn: "Unified gateway for Gemini, DeepSeek, OpenAI, Claude, and more.",
@@ -152,6 +158,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
       { id: "qwen3-32b", label: "qwen3-32b" },
     ],
     apiKeyPlaceholder: "sk-...",
+    apiKeyUrl: "https://bailian.console.aliyun.com/?apiKey=1#/api-key",
     requiresApiKey: true,
     noteZh: "阿里云百炼 OpenAI 兼容模式，国内直连稳定。",
     noteEn: "Alibaba Cloud DashScope OpenAI-compatible endpoint.",
@@ -169,6 +176,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
       { id: "glm-4-plus", label: "glm-4-plus" },
     ],
     apiKeyPlaceholder: "id.secret",
+    apiKeyUrl: "https://open.bigmodel.cn/usercenter/apikeys",
     requiresApiKey: true,
     noteZh: "智谱开放平台 API，glm-4-flash 响应快且支持免费额度。",
     noteEn: "Zhipu AI BigModel API with fast GLM-4 Flash models.",
@@ -185,6 +193,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
       { id: "moonshot-v1-8k", label: "moonshot-v1-8k" },
     ],
     apiKeyPlaceholder: "sk-...",
+    apiKeyUrl: "https://platform.moonshot.cn/console/api-keys",
     requiresApiKey: true,
     noteZh: "月之暗面 Kimi API，国内直连，英文理解与中文释义流畅。",
     noteEn: "Moonshot AI Kimi OpenAI-compatible API.",
@@ -202,6 +211,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
       { id: "deepseek-v3-250324", label: "deepseek-v3-250324" },
     ],
     apiKeyPlaceholder: "ark-...",
+    apiKeyUrl: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
     requiresApiKey: true,
     noteZh: "火山方舟 API，模型名也可填自定义推理接入点 ID（ep-...）。",
     noteEn: "Volcengine Ark API. Model ID can also be a custom endpoint ID (ep-...).",
@@ -218,6 +228,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
       { id: "grok-4", label: "grok-4" },
     ],
     apiKeyPlaceholder: "xai-...",
+    apiKeyUrl: "https://console.x.ai/",
     requiresApiKey: true,
     noteZh: "xAI 官方 OpenAI 兼容接口。",
     noteEn: "Official xAI Grok OpenAI-compatible API.",
@@ -234,6 +245,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
       { id: "qwen/qwen3-32b", label: "qwen/qwen3-32b" },
     ],
     apiKeyPlaceholder: "gsk_...",
+    apiKeyUrl: "https://console.groq.com/keys",
     requiresApiKey: true,
     noteZh: "超低延迟推理，Word Wise 扫描几乎秒出结果。",
     noteEn: "Ultra-fast inference for near-instant Word Wise scans.",
@@ -251,6 +263,7 @@ export const AI_PROVIDERS: AIProviderPreset[] = [
       { id: "deepseek-ai/DeepSeek-R1", label: "deepseek-ai/DeepSeek-R1" },
     ],
     apiKeyPlaceholder: "sk-...",
+    apiKeyUrl: "https://cloud.siliconflow.cn/account/ak",
     requiresApiKey: true,
     noteZh: "国内托管 DeepSeek / Qwen 等开源模型，OpenAI 兼容。",
     noteEn: "Hosted open-source models (DeepSeek, Qwen) with OpenAI-compatible API.",

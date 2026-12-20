@@ -1,6 +1,6 @@
 {
   "name": "scholia-vocabulary",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Obsidian plugin for Ebbinghaus vocabulary review, dictation, and contextual word collection",
   "main": "main.js",
   "scripts": {

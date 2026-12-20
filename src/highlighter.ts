@@ -176,9 +176,9 @@ export function createEditorHighlightExtension(store: VocabStore) {
         this.viewRef = view;
         const notePath = view.state.field(editorInfoField, false)?.file?.path ?? "";
         const { regex, byKey } = getMatcher(notePath);
-        if (!regex) return Decoration.none;
+        const annotations = notePath ? store.getAnnotations(notePath) : [];
+        if (!regex && annotations.length === 0) return Decoration.none;
 
-        const builder = new RangeSetBuilder<Decoration>();
         const doc = view.state.doc;
 
         // Skip YAML frontmatter
@@ -192,44 +192,85 @@ export function createEditorHighlightExtension(store: VocabStore) {
           }
         }
 
+        const spans: Array<{
+          from: number;
+          to: number;
+          cls: string;
+          attrs: Record<string, string>;
+        }> = [];
+        const zh = store.settings.lang === "zh";
+
         for (const { from, to } of view.visibleRanges) {
           const startPos = Math.max(from, frontmatterEnd);
           if (startPos >= to) continue;
 
           const slice = doc.sliceString(startPos, to);
-          regex.lastIndex = 0;
-          let m: RegExpExecArray | null;
-          while ((m = regex.exec(slice)) !== null) {
-            const matched = m[0];
-            const meta = byKey.get(matched.toLowerCase());
-            if (!meta) continue;
-            const absFrom = startPos + m.index;
-            const absTo = absFrom + matched.length;
 
-            const clsParts =
-              meta.kind === "vocab"
-                ? ["sv-hl-word", `sv-hl-${meta.status}`]
-                : ["sv-ww-ai"];
-            const attrs: Record<string, string> = {
-              title: meta.tooltip,
-              "data-sv-word": meta.id,
-            };
-            if (meta.gloss) {
-              clsParts.push("sv-ww-cm");
-              attrs["data-sv-gloss"] = meta.gloss;
+          if (regex) {
+            regex.lastIndex = 0;
+            let m: RegExpExecArray | null;
+            while ((m = regex.exec(slice)) !== null) {
+              const matched = m[0];
+              const meta = byKey.get(matched.toLowerCase());
+              if (!meta) continue;
+              const absFrom = startPos + m.index;
+              const absTo = absFrom + matched.length;
+
+              const clsParts =
+                meta.kind === "vocab"
+                  ? ["sv-hl-word", `sv-hl-${meta.status}`]
+                  : ["sv-ww-ai"];
+              const attrs: Record<string, string> = {
+                title: meta.tooltip,
+                "data-sv-word": meta.id,
+              };
+              if (meta.gloss) {
+                clsParts.push("sv-ww-cm");
+                attrs["data-sv-gloss"] = meta.gloss;
+              }
+              spans.push({ from: absFrom, to: absTo, cls: clsParts.join(" "), attrs });
             }
+          }
 
-            builder.add(
-              absFrom,
-              absTo,
-              Decoration.mark({
-                class: clsParts.join(" "),
-                attributes: attrs,
-              })
-            );
+          for (const ann of annotations) {
+            const q = ann.quote.trim();
+            if (q.length < 2) continue;
+            let idx = 0;
+            while ((idx = slice.indexOf(q, idx)) !== -1) {
+              const absFrom = startPos + idx;
+              const absTo = absFrom + q.length;
+              spans.push({
+                from: absFrom,
+                to: absTo,
+                cls: `sv-ann-hl sv-ann-${ann.color}`,
+                attrs: {
+                  "data-sv-ann-id": ann.id,
+                  title: ann.note?.trim()
+                    ? ann.note.trim()
+                    : zh
+                    ? "Scholia 批注（点击查看）"
+                    : "Scholia annotation (click to view)",
+                },
+              });
+              idx += q.length;
+            }
           }
         }
 
+        if (spans.length === 0) return Decoration.none;
+        spans.sort((a, b) => a.from - b.from || a.to - b.to);
+
+        const builder = new RangeSetBuilder<Decoration>();
+        for (const s of spans) {
+          builder.add(
+            s.from,
+            s.to,
+            Decoration.mark({
+              class: s.cls,
+              attributes: s.attrs,
+            })
+          );
+        }
         return builder.finish();
       }
     },
@@ -261,6 +302,75 @@ export function highlightReadingContainer(
   store: VocabStore,
   notePath?: string
 ): void {
+  const annotations = notePath ? store.getAnnotations(notePath) : [];
+  const zh = store.settings.lang === "zh";
+
+  // 1. Highlight Scholia NoteAnnotations first so vocabulary/Word Wise can still apply inside them
+  if (annotations.length > 0) {
+    const validAnns = annotations.filter((a) => a.quote.trim().length >= 2);
+    if (validAnns.length > 0) {
+      const annWalker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          const parent = node.parentElement;
+          if (!parent) return NodeFilter.FILTER_REJECT;
+          if (parent.closest(".sv-ann-hl, .frontmatter, .metadata-container, code, pre")) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          if (SKIP_TAGS.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
+          return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        },
+      });
+      const annNodes: Text[] = [];
+      let curAnn: Node | null;
+      while ((curAnn = annWalker.nextNode())) {
+        annNodes.push(curAnn as Text);
+      }
+
+      for (const node of annNodes) {
+        const text = node.nodeValue ?? "";
+        const hits: Array<{ start: number; end: number; ann: (typeof validAnns)[number] }> = [];
+        for (const ann of validAnns) {
+          const q = ann.quote.trim();
+          let idx = 0;
+          while ((idx = text.indexOf(q, idx)) !== -1) {
+            hits.push({ start: idx, end: idx + q.length, ann });
+            idx += q.length;
+          }
+        }
+        if (hits.length === 0) continue;
+        hits.sort((a, b) => a.start - b.start || b.end - a.end);
+
+        const frag = document.createDocumentFragment();
+        let cursor = 0;
+        for (const h of hits) {
+          if (h.start < cursor) continue;
+          if (h.start > cursor) {
+            frag.appendChild(document.createTextNode(text.slice(cursor, h.start)));
+          }
+          const span = document.createElement("span");
+          span.className = `sv-ann-hl sv-ann-${h.ann.color}`;
+          span.setAttribute("data-sv-ann-id", h.ann.id);
+          span.setAttribute(
+            "title",
+            h.ann.note?.trim()
+              ? h.ann.note.trim()
+              : zh
+              ? "Scholia 批注（点击查看）"
+              : "Scholia annotation (click to view)"
+          );
+          span.textContent = text.slice(h.start, h.end);
+          frag.appendChild(span);
+          cursor = h.end;
+        }
+        if (cursor < text.length) {
+          frag.appendChild(document.createTextNode(text.slice(cursor)));
+        }
+        node.parentNode?.replaceChild(frag, node);
+      }
+    }
+  }
+
+  // 2. Highlight saved vocabulary + Word Wise
   const { regex, byKey } = buildMatcher(store, notePath);
   if (!regex) return;
 
@@ -349,8 +459,10 @@ export function refreshAllReadingViews(app: App, store: VocabStore): void {
     const previewEl = view.previewMode?.containerEl;
     if (!previewEl) continue;
 
-    // Unwrap existing highlights and ruby annotations cleanly
-    const existing = previewEl.querySelectorAll("ruby.sv-ww-ruby, span.sv-hl-word");
+    // Unwrap existing highlights, annotations, and ruby glosses cleanly
+    const existing = previewEl.querySelectorAll(
+      "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai, span.sv-ann-hl"
+    );
     const parents = new Set<Node>();
     existing.forEach((el) => {
       const parent = el.parentNode;
