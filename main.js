@@ -2374,9 +2374,10 @@ var GlossController = class {
           }
         }
       }
-      const wantImage = record.action === "illustrate" || Boolean(opts?.illustrate);
+      const wantImage = isFirstTurn && record.action === "illustrate" || Boolean(opts?.illustrate);
+      const latestPromptText = isFirstTurn ? record.question ?? "" : [...record.turns].reverse().find((t) => t.role === "user")?.text ?? "";
       const asksForVisual = /配图|画图|图解|画个|示意图|流程图|架构图|diagram|chart|illustrat|visual/i.test(
-        record.question ?? ""
+        latestPromptText
       );
       const illustrateTool = !isImageGenConfigured(s) ? "off" : wantImage ? "force" : asksForVisual ? "auto" : "off";
       const messages = buildGlossMessages(
@@ -2953,6 +2954,19 @@ ${record.analysis.translation}` : record.turns.filter((t) => t.role === "assista
       input.blur();
     }
   });
+  let followUpIllustrate = false;
+  if (isImageGenConfigured(store.settings)) {
+    const imgToggle = form.createEl("button", {
+      cls: "sv-gm-tool-toggle",
+      attr: { type: "button", title: zh ? "\u672C\u6B21\u8FFD\u95EE\u9644\u5E26\u914D\u56FE" : "Illustrate this follow-up" }
+    });
+    (0, import_obsidian5.setIcon)(imgToggle, "image");
+    imgToggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      followUpIllustrate = !followUpIllustrate;
+      imgToggle.toggleClass("is-on", followUpIllustrate);
+    });
+  }
   const submitBtn = form.createEl("button", {
     cls: "sv-g-followup-submit",
     attr: { type: "submit", title: zh ? "\u53D1\u9001" : "Send" }
@@ -2962,8 +2976,11 @@ ${record.analysis.translation}` : record.turns.filter((t) => t.role === "assista
     e.preventDefault();
     const q = input.value.trim();
     if (!q || cb.isBusy) return;
+    const withImg = followUpIllustrate;
+    followUpIllustrate = false;
+    form.querySelector(".sv-gm-tool-toggle")?.removeClass("is-on");
     input.value = "";
-    cb.onFollowUp(q);
+    cb.onFollowUp(q, withImg ? { illustrate: true } : void 0);
   });
   card.addEventListener("click", (e) => {
     if (!cb.isActive && !e.target?.closest("button, a, input")) {

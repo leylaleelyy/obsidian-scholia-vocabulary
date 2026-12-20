@@ -1,6 +1,6 @@
 import { Notice, setIcon } from "obsidian";
 import { Speech } from "./audio";
-import { GLOSS_ACTIONS } from "./glossAi";
+import { GLOSS_ACTIONS, isImageGenConfigured } from "./glossAi";
 import {
   GlossAction,
   GlossRecord,
@@ -418,7 +418,7 @@ export function renderGlossCard(
     cb.onDelete();
   });
 
-  // Follow-up input form
+  // Follow-up input form (defaults to text; optional image toggle when Image Gen is configured)
   const form = card.createEl("form", { cls: "sv-g-followup-form" });
   const input = form.createEl("input", {
     cls: "sv-g-followup-input",
@@ -433,6 +433,19 @@ export function renderGlossCard(
       input.blur();
     }
   });
+  let followUpIllustrate = false;
+  if (isImageGenConfigured(store.settings)) {
+    const imgToggle = form.createEl("button", {
+      cls: "sv-gm-tool-toggle",
+      attr: { type: "button", title: zh ? "本次追问附带配图" : "Illustrate this follow-up" },
+    });
+    setIcon(imgToggle, "image");
+    imgToggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      followUpIllustrate = !followUpIllustrate;
+      imgToggle.toggleClass("is-on", followUpIllustrate);
+    });
+  }
   const submitBtn = form.createEl("button", {
     cls: "sv-g-followup-submit",
     attr: { type: "submit", title: zh ? "发送" : "Send" },
@@ -442,8 +455,11 @@ export function renderGlossCard(
     e.preventDefault();
     const q = input.value.trim();
     if (!q || cb.isBusy) return;
+    const withImg = followUpIllustrate;
+    followUpIllustrate = false;
+    form.querySelector(".sv-gm-tool-toggle")?.removeClass("is-on");
     input.value = "";
-    cb.onFollowUp(q);
+    cb.onFollowUp(q, withImg ? { illustrate: true } : undefined);
   });
 
   card.addEventListener("click", (e) => {

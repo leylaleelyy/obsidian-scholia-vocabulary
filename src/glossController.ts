@@ -287,10 +287,13 @@ export class GlossController {
         }
       }
 
-      // Only attach image tool when explicitly requested or when user's question asks for a diagram (saves ~250 tokens/turn)
-      const wantImage = record.action === "illustrate" || Boolean(opts?.illustrate);
+      // Follow-ups default to text; only force image on the initial illustrate turn or when explicitly toggled
+      const wantImage = (isFirstTurn && record.action === "illustrate") || Boolean(opts?.illustrate);
+      const latestPromptText = isFirstTurn
+        ? (record.question ?? "")
+        : ([...record.turns].reverse().find((t) => t.role === "user")?.text ?? "");
       const asksForVisual = /配图|画图|图解|画个|示意图|流程图|架构图|diagram|chart|illustrat|visual/i.test(
-        record.question ?? ""
+        latestPromptText
       );
       const illustrateTool =
         !isImageGenConfigured(s) ? "off" : wantImage ? "force" : asksForVisual ? "auto" : "off";
