@@ -3739,21 +3739,24 @@ button.lens-starter:hover,
 
 /* Mobile & Tablet (finger + Apple Pencil Scribble) */
 body.is-mobile .sv-gloss-root .sv-gm-composer {
-  padding: 6px 10px 8px;
+  padding: 6px 10px 10px !important;
+  background: var(--bg);
 }
 
-body.is-mobile .sv-gloss-root .sv-gm-composer-box {
-  padding: 3px 6px 3px 10px;
+body.is-mobile .sv-gloss-root .sv-gm-composer-form {
+  padding: 3px 6px 3px 10px !important;
+  min-height: 0 !important;
 }
 
 body.is-mobile .sv-gloss-root .sv-g-followup-form {
-  padding: 3px 5px 3px 9px;
+  padding: 3px 5px 3px 9px !important;
+  min-height: 0 !important;
 }
 
 body.is-mobile .sv-gloss-root input.sv-g-followup-input,
 body.is-mobile .sv-gloss-root input.sv-gm-composer-input,
 body.is-mobile input.sv-lens-input {
-  height: 24px !important;
+  height: 22px !important;
   min-height: 0 !important;
   padding: 0 !important;
   font-size: 12.5px !important;
@@ -3767,49 +3770,69 @@ body.is-mobile .sv-lens-textarea {
   padding: 6px 8px;
 }
 
-body.is-mobile .sv-gloss-root .sv-g-icon-btn,
-body.is-mobile .sv-gloss-root .sv-gm-tool-toggle,
-body.is-mobile .sv-gloss-root .sv-g-followup-submit {
+body.is-mobile .sv-gloss-root button.sv-g-icon-btn,
+body.is-mobile .sv-gloss-root button.sv-gm-tool-toggle,
+body.is-mobile .sv-gloss-root button.sv-g-followup-submit {
   width: 24px !important;
   height: 24px !important;
+  min-width: 24px !important;
   min-height: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
 }
 
 body.is-mobile .sv-lens .lens-btn {
-  min-height: 28px;
+  height: 26px !important;
+  min-height: 0 !important;
+  padding: 0 8px !important;
+  font-size: 12px !important;
+  box-shadow: none !important;
 }
 
 body.is-mobile .sv-lens .lens-dot,
 body.is-mobile .sv-gloss-root .lens-dot {
-  width: 15px;
-  height: 15px;
-  min-width: 15px;
+  width: 14px !important;
+  height: 14px !important;
+  min-width: 14px !important;
+  min-height: 0 !important;
   margin: 0 3px;
 }
 
-body.is-mobile .sv-gloss-root .study-tab,
-body.is-mobile .sv-gloss-root .sv-g-related-pill,
-body.is-mobile .sv-gloss-root .sv-si-save-btn {
-  min-height: 26px;
-  padding-top: 2px;
-  padding-bottom: 2px;
+body.is-mobile .sv-gloss-root button.study-tab,
+body.is-mobile .sv-gloss-root button.sv-g-related-pill,
+body.is-mobile .sv-gloss-root button.sv-si-save-btn {
+  height: 22px !important;
+  min-height: 0 !important;
+  padding: 0 8px !important;
+  font-size: 11.5px !important;
+  box-shadow: none !important;
   display: inline-flex;
   align-items: center;
 }
 
+body.is-mobile .sv-gloss-root button.cite {
+  height: 18px !important;
+  min-height: 0 !important;
+  padding: 0 5px !important;
+  font-size: 11px !important;
+  box-shadow: none !important;
+}
+
 @media (pointer: coarse) {
   .sv-lens .lens-btn {
-    height: 30px;
-    padding: 0 9px;
-    font-size: 12.5px;
+    height: 26px !important;
+    min-height: 0 !important;
+    padding: 0 8px !important;
+    font-size: 12px !important;
   }
   .sv-lens .lens-dot {
-    width: 15px;
-    height: 15px;
+    width: 14px !important;
+    height: 14px !important;
   }
-  .sv-gloss-root .cite {
-    min-height: 20px;
-    padding: 0 5px;
+  .sv-gloss-root button.cite {
+    height: 18px !important;
+    min-height: 0 !important;
+    padding: 0 5px !important;
   }
 }
 
