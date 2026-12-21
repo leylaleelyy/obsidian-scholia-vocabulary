@@ -183,9 +183,17 @@ export class PracticeSession {
       .trim();
   }
 
+  private cleanOptionText(raw: string): string {
+    return raw
+      .replace(/\s*<br\s*\/?>\s*/gi, " · ")
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s*\n+\s*/g, " · ")
+      .trim();
+  }
+
   private meaningPair(entry: VocabularyEntry): { primary: string; secondary: string } {
-    const nat = entry.definition.native.trim();
-    const eng = entry.definition.english.trim();
+    const nat = this.cleanOptionText(entry.definition.native);
+    const eng = this.cleanOptionText(entry.definition.english);
     const pos = entry.definition.partOfSpeech.trim();
     if (nat) {
       // Part of speech is shown on the prompt, not on every option (it made options read like grammar labels).
@@ -199,23 +207,28 @@ export class PracticeSession {
     const e = this.current;
     if (!e) {
       this.options = [];
+      this.phraseOptions = [];
       return;
     }
     const target = this.meaningPair(e);
-    const distractors = this.similarCandidates(
+    const seenMeanings = new Set<string>([target.primary.trim().toLowerCase()]);
+    const distractors: PracticeOption[] = [];
+    for (const cand of this.similarCandidates(
       e,
-      (cand) => cand.definition.native.trim() !== "" || cand.definition.english.trim() !== ""
-    )
-      .slice(0, 3)
-      .map<PracticeOption>((cand) => {
-        const pair = this.meaningPair(cand);
-        return {
-          id: cand.id,
-          primary: pair.primary,
-          secondary: pair.secondary,
-          correct: false,
-        };
+      (c) => c.definition.native.trim() !== "" || c.definition.english.trim() !== ""
+    )) {
+      const pair = this.meaningPair(cand);
+      const norm = pair.primary.trim().toLowerCase();
+      if (!norm || seenMeanings.has(norm)) continue;
+      seenMeanings.add(norm);
+      distractors.push({
+        id: cand.id,
+        primary: pair.primary,
+        secondary: pair.secondary,
+        correct: false,
       });
+      if (distractors.length >= 3) break;
+    }
 
     this.options = shuffle([
       { id: e.id, primary: target.primary, secondary: target.secondary, correct: true },
@@ -223,11 +236,19 @@ export class PracticeSession {
     ]);
 
     // Cloze: pick the expression that fits the blank, among expressions of the same shape.
-    const phraseDistractors = this.similarCandidates(e, (cand) => displayWord(cand).trim() !== "")
-      .slice(0, 3)
-      .map<PracticeOption>((cand) => ({ id: cand.id, primary: displayWord(cand), secondary: "", correct: false }));
+    const targetWord = displayWord(e).trim();
+    const seenWords = new Set<string>([targetWord.toLowerCase()]);
+    const phraseDistractors: PracticeOption[] = [];
+    for (const cand of this.similarCandidates(e, (c) => displayWord(c).trim() !== "")) {
+      const w = displayWord(cand).trim();
+      const norm = w.toLowerCase();
+      if (!norm || seenWords.has(norm)) continue;
+      seenWords.add(norm);
+      phraseDistractors.push({ id: cand.id, primary: w, secondary: "", correct: false });
+      if (phraseDistractors.length >= 3) break;
+    }
     this.phraseOptions = shuffle([
-      { id: e.id, primary: displayWord(e), secondary: "", correct: true },
+      { id: e.id, primary: targetWord || displayWord(e), secondary: "", correct: true },
       ...phraseDistractors,
     ]);
   }

@@ -1,5 +1,10 @@
 import { ItemView, MarkdownView, Notice, setIcon, TFile, WorkspaceLeaf } from "obsidian";
-import { ARTICLE_QUESTIONS, isImageGenConfigured, isWebSearchConfigured } from "./glossAi";
+import {
+  ARTICLE_QUESTIONS,
+  ARTICLE_QUESTIONS_ZH,
+  isImageGenConfigured,
+  isWebSearchConfigured,
+} from "./glossAi";
 import { renderGlossCard, renderNoteCard } from "./glossCard";
 import { GlossController } from "./glossController";
 import {
@@ -64,12 +69,35 @@ export class GlossMarginView extends ItemView {
     );
 
     this.registerDomEvent(this.containerEl, "keydown", (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-      if (e.key === "[" || e.key === "]") {
-        e.preventDefault();
-        this.stepActiveCard(e.key === "]" ? 1 : -1);
-      } else if (e.key === "Escape") {
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === "[" || e.key === "]") {
+          e.preventDefault();
+          this.stepActiveCard(e.key === "]" ? 1 : -1);
+          return;
+        }
+        if (e.key === "/") {
+          e.preventDefault();
+          this.focusComposer();
+          return;
+        }
+        if (e.key === "b" || e.key === "B") {
+          e.preventDefault();
+          this.triggerBrief();
+          return;
+        }
+      }
+      if (e.key === "Escape") {
         void this.collapseActiveCard();
       }
     });
@@ -145,28 +173,49 @@ export class GlossMarginView extends ItemView {
 
   private stepActiveCard(dir: 1 | -1): void {
     if (!this.currentPath) return;
+    const cardEls = Array.from(
+      this.contentEl.querySelectorAll<HTMLElement>("[data-gloss-id], [data-note-id]")
+    );
+    const orderedIds = cardEls
+      .map((el) => el.dataset.glossId || el.dataset.noteId)
+      .filter((x): x is string => Boolean(x));
     const glosses = this.store.getGlosses(this.currentPath);
-    if (glosses.length === 0) return;
+    const notes = this.store.getAnnotations(this.currentPath);
+    const ids = orderedIds.length > 0 ? orderedIds : glosses.map((g) => g.id);
+    if (ids.length === 0) return;
+
     const curId = this.controller.getActiveId();
-    const idx = glosses.findIndex((g) => g.id === curId);
-    const nextIdx =
-      idx < 0
-        ? 0
-        : (idx + dir + glosses.length) % glosses.length;
-    const next = glosses[nextIdx];
-    if (!next) return;
-    for (const g of glosses) {
-      if (g.id !== next.id && !g.collapsed) {
-        g.collapsed = true;
-        void this.store.upsertGloss(g, true);
+    const idx = curId ? ids.indexOf(curId) : -1;
+    const nextIdx = idx < 0 ? 0 : (idx + dir + ids.length) % ids.length;
+    const nextId = ids[nextIdx];
+    if (!nextId) return;
+
+    const nextGloss = glosses.find((g) => g.id === nextId);
+    if (nextGloss) {
+      for (const g of glosses) {
+        if (g.id !== nextGloss.id && !g.collapsed) {
+          g.collapsed = true;
+          void this.store.upsertGloss(g, true);
+        }
       }
+      if (nextGloss.collapsed) {
+        nextGloss.collapsed = false;
+        void this.store.upsertGloss(nextGloss, true);
+      }
+      this.controller.setActiveId(nextGloss.id);
+      this.scrollToCard(nextGloss.id);
+      if (nextGloss.fromPara || nextGloss.quote) {
+        void this.controller.jumpToParagraph(this.currentPath, nextGloss.fromPara, nextGloss.quote);
+      }
+      return;
     }
-    if (next.collapsed) {
-      next.collapsed = false;
-      void this.store.upsertGloss(next, true);
+
+    const nextNote = notes.find((n) => n.id === nextId);
+    if (nextNote) {
+      this.controller.setActiveId(nextNote.id);
+      this.scrollToCard(nextNote.id);
+      void this.controller.jumpToParagraph(this.currentPath, nextNote.para, nextNote.quote);
     }
-    this.controller.setActiveId(next.id);
-    if (next.fromPara) void this.controller.jumpToParagraph(this.currentPath, next.fromPara);
   }
 
   private async collapseActiveCard(): Promise<void> {
@@ -422,6 +471,10 @@ export class GlossMarginView extends ItemView {
               void this.store.upsertAnnotation(ann);
             },
             onUpdateNote: (txt) => {
+              const exists = this.store
+                .getAnnotations(this.currentPath)
+                .some((a) => a.id === ann.id);
+              if (!exists) return;
               ann.note = txt;
               ann.updatedAt = Date.now();
               void this.store.upsertAnnotation(ann);
@@ -436,7 +489,7 @@ export class GlossMarginView extends ItemView {
     const composer = root.createDiv({ cls: "composer sv-gm-composer" });
     if (items.length === 0) {
       const chips = composer.createDiv({ cls: "sv-gm-starters" });
-      for (const q of ARTICLE_QUESTIONS) {
+      for (const q of zh ? ARTICLE_QUESTIONS_ZH : ARTICLE_QUESTIONS) {
         const chip = chips.createEl("button", {
           cls: "lens-starter sv-gm-starter",
           text: q,
@@ -510,7 +563,8 @@ export class GlossMarginView extends ItemView {
       });
     });
 
-    const targetScrollId = this.pendingScrollId || this.controller.consumePendingScrollId();
+    const ctrlScrollId = this.controller.consumePendingScrollId();
+    const targetScrollId = this.pendingScrollId || ctrlScrollId;
     if (targetScrollId) {
       const targetCard = root.querySelector<HTMLElement>(
         `[data-gloss-id="${targetScrollId}"], [data-note-id="${targetScrollId}"]`

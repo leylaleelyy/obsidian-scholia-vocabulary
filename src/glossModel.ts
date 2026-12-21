@@ -171,14 +171,17 @@ export function findParaForLocation(
   line?: number,
   quote?: string
 ): number | undefined {
-  if (typeof line === "number" && line > 0 && paras.length > 0) {
-    let matched = paras[0].n;
-    for (const p of paras) {
-      if (p.line <= line) matched = p.n;
+  if (paras.length === 0) return undefined;
+
+  let lineMatchedIdx = -1;
+  if (typeof line === "number" && line > 0) {
+    lineMatchedIdx = 0;
+    for (let i = 0; i < paras.length; i++) {
+      if (paras[i].line <= line) lineMatchedIdx = i;
       else break;
     }
-    return matched;
   }
+
   if (quote) {
     const stripMd = (s: string) =>
       s
@@ -189,8 +192,23 @@ export function findParaForLocation(
         .trim()
         .toLowerCase();
     const cleanQ = stripMd(quote);
-    const needles = [cleanQ.slice(0, 80), cleanQ.slice(0, 28)].filter((n) => n.length >= 4);
+    const needles = [cleanQ.slice(0, 80), cleanQ.slice(0, 28), cleanQ].filter((n) => n.length >= 2);
+
+    // If line is provided, check the line-matched paragraph and immediate neighbors first
+    if (lineMatchedIdx >= 0) {
+      const lo = Math.max(0, lineMatchedIdx - 2);
+      const hi = Math.min(paras.length - 1, lineMatchedIdx + 2);
+      for (const needle of needles) {
+        for (let i = lo; i <= hi; i++) {
+          if (stripMd(paras[i].text).includes(needle)) {
+            return paras[i].n;
+          }
+        }
+      }
+    }
+
     for (const needle of needles) {
+      if (needle.length < 4 && lineMatchedIdx >= 0) continue;
       for (const p of paras) {
         if (stripMd(p.text).includes(needle)) {
           return p.n;
@@ -198,7 +216,8 @@ export function findParaForLocation(
       }
     }
   }
-  return undefined;
+
+  return lineMatchedIdx >= 0 ? paras[lineMatchedIdx].n : undefined;
 }
 
 /** Builds Obsidian-friendly Markdown export for a note's brief, highlights, notes, and glosses. */

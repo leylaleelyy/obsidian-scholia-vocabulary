@@ -83,15 +83,71 @@ export class VocabItemView extends ItemView {
     }
     const leaf = this.app.workspace.getLeaf(false);
     await leaf.openFile(file);
+    if (!(leaf.view instanceof MarkdownView)) return;
+    const mdView = leaf.view;
 
+    let targetLine: number | null = null;
     const lineMatch = /^L(\d+)$/.exec(source.blockId);
-    if (lineMatch && leaf.view instanceof MarkdownView) {
-      const line = Math.max(0, parseInt(lineMatch[1], 10) - 1);
-      leaf.view.editor.setCursor({ line, ch: 0 });
-      leaf.view.editor.scrollIntoView(
-        { from: { line, ch: 0 }, to: { line, ch: 0 } },
+    if (lineMatch) {
+      targetLine = Math.max(0, parseInt(lineMatch[1], 10) - 1);
+    } else {
+      const content = await this.app.vault.cachedRead(file);
+      const lines = content.split("\n");
+      const probe = (source.sentence || source.quote || "")
+        .replace(/[#>*_`\[\]]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 42)
+        .toLowerCase();
+      if (probe) {
+        const foundIdx = lines.findIndex((ln) =>
+          ln.replace(/[#>*_`\[\]]/g, "").replace(/\s+/g, " ").toLowerCase().includes(probe)
+        );
+        if (foundIdx >= 0) targetLine = foundIdx;
+      }
+      if (targetLine === null && source.quote) {
+        const qLower = source.quote.trim().toLowerCase();
+        const foundIdx = lines.findIndex((ln) => ln.toLowerCase().includes(qLower));
+        if (foundIdx >= 0) targetLine = foundIdx;
+      }
+    }
+
+    if (targetLine === null) return;
+    if (mdView.getMode() === "source") {
+      mdView.editor.setCursor({ line: targetLine, ch: 0 });
+      mdView.editor.scrollIntoView(
+        { from: { line: targetLine, ch: 0 }, to: { line: targetLine, ch: 0 } },
         true
       );
+    } else {
+      mdView.previewMode?.applyScroll(targetLine);
+      const needle = (source.sentence || source.quote || "")
+        .replace(/[#>*_`\[\]]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 40)
+        .toLowerCase();
+      const container = mdView.previewMode?.containerEl;
+      if (container && needle) {
+        window.setTimeout(() => {
+          const blocks = Array.from(
+            container.querySelectorAll<HTMLElement>(
+              ".markdown-preview-sizer p, .markdown-preview-sizer li, .markdown-preview-sizer blockquote"
+            )
+          );
+          const clean = (el: HTMLElement) => {
+            const c = el.cloneNode(true) as HTMLElement;
+            c.querySelectorAll("rt").forEach((rt) => rt.remove());
+            return (c.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+          };
+          const hit = blocks.find((el) => clean(el).includes(needle));
+          if (hit) {
+            hit.scrollIntoView({ behavior: "smooth", block: "center" });
+            hit.addClass("sv-jump-flash");
+            window.setTimeout(() => hit.removeClass("sv-jump-flash"), 1400);
+          }
+        }, 50);
+      }
     }
   }
 

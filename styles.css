@@ -1,15 +1,17 @@
 /* Scholia Vocabulary — Editorial warmth adapted to Obsidian light & dark themes */
 
+body,
 .sv-view-root,
 .sv-practice-root,
 .sv-add-modal {
-  --sv-pen: #b5543a;
-  --sv-pen-soft: rgba(181, 84, 58, 0.13);
-  --sv-good: #2f7d57;
-  --sv-good-soft: rgba(47, 125, 87, 0.14);
+  --sv-pen: #9e3e24;
+  --sv-pen-soft: rgba(158, 62, 36, 0.13);
+  --sv-good: #256f46;
+  --sv-good-soft: rgba(37, 111, 70, 0.14);
   --sv-serif: "New York", "Iowan Old Style", Georgia, "Songti SC", serif;
 }
 
+body.theme-dark,
 .theme-dark .sv-view-root,
 .theme-dark .sv-practice-root,
 .theme-dark .sv-add-modal {
@@ -22,9 +24,16 @@
 /* Reset Obsidian's opinionated global <button> styles inside our surfaces */
 .sv-view-root button,
 .sv-practice-root button,
-.sv-add-modal button {
+.sv-add-modal button,
+.sv-gloss-root button,
+.sv-lens button,
+.sv-g-lightbox button,
+.sv-g-lightbox-toolbar button,
+button.sv-img-explain-pill {
   box-shadow: none;
   margin: 0;
+  min-height: 0;
+  height: auto;
   font-family: inherit;
   line-height: 1.25;
 }
@@ -595,7 +604,7 @@
 }
 
 .sv-wc-source-box {
-  background: var(--background-primary);
+  background: var(--background-secondary);
   border-left: 2px solid var(--sv-pen);
   border-radius: 8px;
   padding: 8px 11px;
@@ -689,7 +698,8 @@
 }
 
 .sv-view-root button.sv-status-chip.is-active.sv-status-new {
-  background-color: var(--background-primary);
+  background-color: var(--background-secondary);
+  box-shadow: inset 0 0 0 1px var(--background-modifier-border) !important;
   color: var(--text-normal);
 }
 
@@ -1000,7 +1010,8 @@
 }
 
 .sv-sentence-box {
-  background: var(--background-primary);
+  background: var(--background-secondary);
+  border: 1px solid color-mix(in srgb, var(--background-modifier-border) 65%, transparent);
   border-radius: 10px;
   padding: 10px 13px;
   font-family: var(--sv-serif);
@@ -1153,7 +1164,7 @@
 
 .sv-flashcard-rates button.sv-btn {
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 8px !important;
 }
 
 .sv-practice-root button.sv-rate-again {
@@ -1507,24 +1518,26 @@
 ruby.sv-ww-ruby {
   ruby-position: over;
   ruby-align: center;
+  white-space: nowrap;
 }
 
 ruby.sv-ww-ruby rt.sv-ww-rt {
   font-size: 0.62em;
   font-weight: 500;
   line-height: 1.1;
-  color: #b5543a;
+  color: var(--sv-pen, #9e3e24);
   letter-spacing: 0.01em;
   user-select: none;
   padding-bottom: 1px;
+  white-space: nowrap;
 }
 
 .theme-dark ruby.sv-ww-ruby rt.sv-ww-rt {
-  color: #e07a5f;
+  color: var(--sv-pen, #e07a5f);
 }
 
 .sv-ww-ai {
-  border-bottom: 1px dotted rgba(181, 84, 58, 0.5);
+  border-bottom: 1px dotted rgba(158, 62, 36, 0.52);
   border-radius: 2px;
 }
 
@@ -1534,7 +1547,8 @@ ruby.sv-ww-ruby rt.sv-ww-rt {
 
 /* Word Wise in CodeMirror Live Preview / Source Editor */
 .cm-line:has(.sv-ww-cm[data-sv-gloss]) {
-  padding-top: 0.95em !important;
+  line-height: 2.15 !important;
+  padding-top: 0.45em !important;
 }
 
 .sv-ww-cm[data-sv-gloss] {
@@ -1547,10 +1561,13 @@ ruby.sv-ww-ruby rt.sv-ww-rt {
   left: 50%;
   bottom: calc(100% + 1px);
   transform: translateX(-50%);
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 0.64em;
   font-weight: 500;
   line-height: 1.1;
-  color: #b5543a;
+  color: var(--sv-pen, #9e3e24);
   white-space: nowrap;
   pointer-events: none;
   user-select: none;
@@ -1558,7 +1575,7 @@ ruby.sv-ww-ruby rt.sv-ww-rt {
 }
 
 .theme-dark .sv-ww-cm[data-sv-gloss]::after {
-  color: #e07a5f;
+  color: var(--sv-pen, #e07a5f);
 }
 
 /* Status bar Word Wise quick toggle */
@@ -1575,7 +1592,7 @@ ruby.sv-ww-ruby rt.sv-ww-rt {
 }
 
 .sv-status-ww.is-on {
-  color: #b5543a;
+  color: var(--sv-pen, #9e3e24);
   font-weight: 600;
 }
 
@@ -1599,7 +1616,7 @@ ruby.sv-ww-ruby rt.sv-ww-rt {
 }
 
 .theme-dark .sv-status-ww.is-on {
-  color: #e07a5f;
+  color: var(--sv-pen, #e07a5f);
 }
 
 .sv-add-row {
@@ -1619,14 +1636,20 @@ ruby.sv-ww-ruby rt.sv-ww-rt {
   color: var(--text-muted);
 }
 
+.sv-add-modal input.sv-field-input,
+.sv-add-modal textarea.sv-field-textarea,
 .sv-field-input,
 .sv-field-textarea {
   width: 100%;
+  height: auto;
   padding: 8px 10px;
   border-radius: 10px;
   border: 1px solid var(--background-modifier-border);
   background: var(--background-secondary);
+  color: var(--text-normal);
+  box-shadow: none;
   font-size: 13.5px;
+  box-sizing: border-box;
 }
 
 .sv-add-actions {
@@ -1699,7 +1722,7 @@ ruby.sv-ww-ruby rt.sv-ww-rt {
   border-radius: 14px;
   font-size: 15px;
   line-height: 1.55;
-  background: var(--background-primary);
+  background: var(--background-secondary);
   border: 1px solid var(--background-modifier-border);
   box-sizing: border-box;
 }
@@ -1735,11 +1758,13 @@ body.is-mobile .sv-practice-root button.sv-mode-btn {
 }
 
 body.is-mobile .sv-practice-root button.sv-btn {
-  min-height: 38px;
+  height: 38px;
+  min-height: 38px !important;
 }
 
 body.is-mobile .sv-practice-root button.sv-btn-sm {
-  min-height: 34px;
+  height: 34px;
+  min-height: 34px !important;
 }
 
 body.is-mobile .modal.sv-practice-modal {
@@ -2067,33 +2092,33 @@ body.is-phone .sv-field-textarea {
 
 /* ==========================================================================
    Gloss Margin View, GlossCard, NoteCard, Brief & Floating Lens
-   Unified with gloss-cn design language (paper, ink, vermilion pen).
+   Theme-adaptive surfaces & ink with editorial vermilion pen accents.
    ========================================================================== */
 
 .sv-gloss-root,
 .sv-lens {
-  --bg: #f6f3ec;
-  --bg-raised: #fcfaf6;
-  --bg-sunk: #ede8dd;
-  --ink: #1d1b18;
-  --ink-2: #4b463f;
-  --ink-3: #857e72;
-  --ink-4: #aba394;
-  --rule: #e5dfd2;
-  --rule-strong: #d3cab8;
+  --bg: var(--background-secondary);
+  --bg-raised: color-mix(in srgb, var(--background-primary) 88%, #ffffff 12%);
+  --bg-sunk: color-mix(in srgb, var(--text-normal) 6%, transparent);
+  --ink: var(--text-normal);
+  --ink-2: color-mix(in srgb, var(--text-normal) 78%, transparent);
+  --ink-3: color-mix(in srgb, var(--text-normal) 58%, transparent);
+  --ink-4: color-mix(in srgb, var(--text-normal) 50%, transparent);
+  --rule: color-mix(in srgb, var(--text-normal) 12%, transparent);
+  --rule-strong: color-mix(in srgb, var(--text-normal) 22%, transparent);
   --rubric: #c1401b;
   --rubric-text: #a93514;
   --rubric-line: rgb(193 64 27 / 0.45);
   --rubric-wash: rgb(193 64 27 / 0.08);
   --rubric-wash-strong: rgb(193 64 27 / 0.16);
   --rubric-key: rgb(193 64 27 / 0.12);
-  --lens-bg: #fcfaf6;
-  --lens-fg: #1d1b18;
-  --lens-mute: #6f685d;
-  --lens-hover: #ede8dd;
-  --lens-border: #d8d0c0;
-  --shadow-pop: 0 1px 1px rgb(40 30 20 / 0.04), 0 14px 36px -14px rgb(40 30 20 / 0.3), 0 3px 8px -3px rgb(40 30 20 / 0.1);
-  --shadow-card: 0 1px 1px rgb(40 30 20 / 0.03), 0 10px 26px -16px rgb(40 30 20 / 0.24);
+  --lens-bg: color-mix(in srgb, var(--background-primary) 82%, #ffffff 18%);
+  --lens-fg: var(--text-normal);
+  --lens-mute: var(--ink-3);
+  --lens-hover: var(--bg-sunk);
+  --lens-border: var(--rule-strong);
+  --shadow-pop: 0 1px 1px rgb(0 0 0 / 0.05), 0 14px 36px -14px rgb(0 0 0 / 0.24), 0 3px 8px -3px rgb(0 0 0 / 0.1);
+  --shadow-card: 0 1px 1px rgb(0 0 0 / 0.04), 0 10px 26px -16px rgb(0 0 0 / 0.2);
   --font-serif: Georgia, "Noto Serif SC", "Songti SC", serif;
   --font-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -2102,28 +2127,39 @@ body.is-phone .sv-field-textarea {
 
 .theme-dark .sv-gloss-root,
 .theme-dark .sv-lens {
-  --bg: #151412;
-  --bg-raised: #1d1b18;
-  --bg-sunk: #24221e;
-  --ink: #e9e3d6;
-  --ink-2: #b6ae9e;
-  --ink-3: #878073;
-  --ink-4: #5b564d;
-  --rule: #2c2a26;
-  --rule-strong: #3e3a34;
+  --bg: var(--background-secondary);
+  --bg-raised: color-mix(in srgb, var(--background-secondary) 93%, #ffffff 7%);
+  --bg-sunk: color-mix(in srgb, var(--text-normal) 8%, transparent);
+  --ink: var(--text-normal);
+  --ink-2: color-mix(in srgb, var(--text-normal) 78%, transparent);
+  --ink-3: color-mix(in srgb, var(--text-normal) 58%, transparent);
+  --ink-4: color-mix(in srgb, var(--text-normal) 50%, transparent);
+  --rule: color-mix(in srgb, var(--text-normal) 12%, transparent);
+  --rule-strong: color-mix(in srgb, var(--text-normal) 22%, transparent);
   --rubric: #ef7a50;
   --rubric-text: #f38f69;
   --rubric-line: rgb(239 122 80 / 0.45);
   --rubric-wash: rgb(239 122 80 / 0.12);
   --rubric-wash-strong: rgb(239 122 80 / 0.22);
   --rubric-key: rgb(239 122 80 / 0.18);
-  --lens-bg: #25221d;
-  --lens-fg: #ece6d9;
-  --lens-mute: #a39b8c;
-  --lens-hover: #332f29;
-  --lens-border: #3d3830;
+  --lens-bg: color-mix(in srgb, var(--background-primary) 90%, #ffffff 10%);
+  --lens-fg: var(--text-normal);
+  --lens-mute: var(--ink-3);
+  --lens-hover: var(--bg-sunk);
+  --lens-border: var(--rule-strong);
   --shadow-pop: 0 1px 1px rgb(0 0 0 / 0.3), 0 18px 44px -14px rgb(0 0 0 / 0.65), 0 3px 8px -3px rgb(0 0 0 / 0.4);
   --shadow-card: 0 1px 1px rgb(0 0 0 / 0.25), 0 12px 30px -16px rgb(0 0 0 / 0.6);
+}
+
+/* When opened as a main workspace pane instead of a sidebar */
+.workspace-split.mod-root .sv-gloss-root {
+  --bg: var(--background-primary);
+  --bg-raised: color-mix(in srgb, var(--background-primary) 86%, #ffffff 14%);
+}
+
+.theme-dark .workspace-split.mod-root .sv-gloss-root {
+  --bg: var(--background-primary);
+  --bg-raised: color-mix(in srgb, var(--background-primary) 93%, #ffffff 7%);
 }
 
 /* Marker palette */
@@ -2137,7 +2173,7 @@ body.is-phone .sv-field-textarea {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--bg);
+  background: transparent;
   color: var(--ink);
   font-family: var(--font-sans);
 }
@@ -2228,7 +2264,7 @@ body.is-phone .sv-field-textarea {
 .sv-gloss-root select.sv-gm-len-select {
   height: 24px !important;
   min-height: 0 !important;
-  padding: 0 6px !important;
+  padding: 0 22px 0 8px !important;
   border-radius: 6px;
   border: 1px solid var(--rule);
   background: var(--bg-sunk);
@@ -2487,10 +2523,12 @@ mark.key {
   -webkit-box-decoration-break: clone;
 }
 
+.sv-gloss-root button.cite,
 .cite {
   display: inline-flex;
   align-items: center;
   height: 1.4em;
+  min-height: 0;
   padding: 0 0.38em;
   margin: 0 0.04em;
   font-family: var(--font-sans);
@@ -2501,6 +2539,7 @@ mark.key {
   line-height: 1;
   color: var(--ink-3);
   background: color-mix(in oklab, var(--ink) 6%, transparent);
+  box-shadow: none;
   border-radius: 5px;
   border: 0;
   cursor: pointer;
@@ -2508,11 +2547,13 @@ mark.key {
   white-space: nowrap;
 }
 
+.sv-gloss-root button.cite:hover,
 .cite:hover {
   background: var(--rubric-wash-strong);
   color: var(--rubric-text);
 }
 
+.sv-gloss-root a.cite-web,
 .cite-web {
   min-width: 1.4em;
   justify-content: center;
@@ -2607,20 +2648,25 @@ mark.key {
   margin-top: 5px;
 }
 
+.sv-gloss-root button.sv-g-image-btn,
 .sv-g-image-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  height: auto;
+  min-height: 0;
   padding: 3px 9px;
   border-radius: 6px;
   border: 1px solid var(--rule);
   background: var(--bg-raised);
+  box-shadow: none;
   color: var(--ink-2);
   font-size: 11.5px;
   line-height: 1.3;
   cursor: pointer;
 }
 
+.sv-gloss-root button.sv-g-image-btn:hover,
 .sv-g-image-btn:hover {
   background: var(--bg-sunk);
   color: var(--ink);
@@ -2643,15 +2689,18 @@ mark.key {
   z-index: 10000;
 }
 
+.sv-g-lightbox-toolbar button.sv-g-lightbox-action,
 .sv-g-lightbox-action {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   height: 36px;
+  min-height: 0;
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(24, 27, 34, 0.82);
+  box-shadow: none;
   color: #fff;
   font-size: 12.5px;
   cursor: pointer;
@@ -2662,6 +2711,7 @@ mark.key {
   height: 14px;
 }
 
+.sv-g-lightbox-toolbar button.sv-g-lightbox-action:hover,
 .sv-g-lightbox-action:hover {
   background: rgba(45, 50, 62, 0.95);
 }
@@ -2707,12 +2757,17 @@ mark.key {
   cursor: zoom-out;
 }
 
+.sv-g-lightbox-toolbar button.sv-g-lightbox-close,
+.sv-g-lightbox button.sv-g-lightbox-close,
 .sv-g-lightbox-close {
   width: 36px;
   height: 36px;
+  min-height: 0;
+  padding: 0;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(24, 27, 34, 0.82);
+  box-shadow: none;
   color: #fff;
   font-size: 22px;
   line-height: 1;
@@ -2722,6 +2777,8 @@ mark.key {
   cursor: pointer;
 }
 
+.sv-g-lightbox-toolbar button.sv-g-lightbox-close:hover,
+.sv-g-lightbox button.sv-g-lightbox-close:hover,
 .sv-g-lightbox-close:hover {
   background: rgba(45, 50, 62, 0.95);
 }
@@ -2797,16 +2854,21 @@ body.is-mobile .sv-g-image-btn {
   margin-top: 10px;
 }
 
+.sv-gloss-root button.sv-g-related-pill,
 .sv-g-related-pill {
+  height: auto;
+  min-height: 0;
   padding: 3px 9px;
   border-radius: 99px;
   border: 1px solid var(--rule);
   background: var(--bg-sunk);
+  box-shadow: none;
   color: var(--ink-2);
   font-size: 11.5px;
   cursor: pointer;
 }
 
+.sv-gloss-root button.sv-g-related-pill:hover,
 .sv-g-related-pill:hover {
   border-color: var(--rubric-line);
   color: var(--rubric-text);
@@ -2835,24 +2897,29 @@ body.is-mobile .sv-g-image-btn {
   gap: 2px;
 }
 
+.sv-gloss-root button.sv-g-icon-btn,
 .sv-g-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 26px;
   height: 26px;
+  min-height: 0;
   border-radius: 7px;
   border: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--ink-3);
   cursor: pointer;
 }
 
+.sv-gloss-root button.sv-g-icon-btn:hover,
 .sv-g-icon-btn:hover {
   background: var(--bg-sunk);
   color: var(--ink);
 }
 
+.sv-gloss-root button.sv-g-icon-btn.is-danger:hover,
 .sv-g-icon-btn.is-danger:hover {
   color: var(--rubric-text);
 }
@@ -2870,7 +2937,7 @@ body.is-mobile .sv-g-image-btn {
   padding: 4px 6px 4px 10px;
   border-radius: 99px;
   border: 1px solid var(--rule);
-  background: var(--bg);
+  background: var(--bg-raised);
 }
 
 .sv-g-followup-form:focus-within {
@@ -2889,18 +2956,21 @@ body.is-mobile .sv-g-image-btn {
   box-shadow: none !important;
   color: var(--ink);
   font-size: 12.5px;
-  padding: 3px 0;
 }
 
+.sv-gloss-root button.sv-g-followup-submit,
+.sv-lens button.sv-g-followup-submit,
 .sv-g-followup-submit {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 24px;
   height: 24px;
+  min-height: 0;
   border-radius: 99px;
   border: 0;
   background: var(--rubric);
+  box-shadow: none;
   color: #fff;
   cursor: pointer;
   flex: none;
@@ -2957,17 +3027,22 @@ body.is-mobile .sv-g-image-btn {
   gap: 4px;
 }
 
+.sv-gloss-root button.sv-si-save-btn,
 .sv-si-save-btn {
+  height: auto;
+  min-height: 0;
   padding: 3px 9px;
   border-radius: 99px;
   border: 1px solid var(--rubric-line);
   background: var(--bg-raised);
+  box-shadow: none;
   color: var(--rubric-text);
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
 }
 
+.sv-gloss-root button.sv-si-save-btn.is-saved,
 .sv-si-save-btn.is-saved {
   border-color: var(--rule);
   color: var(--ink-3);
@@ -2996,17 +3071,22 @@ body.is-mobile .sv-g-image-btn {
   overflow-x: auto;
 }
 
+.sv-gloss-root button.study-tab,
 .study-tab {
+  height: auto;
+  min-height: 0;
   padding: 3px 9px;
   border-radius: 7px;
   border: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--ink-3);
   font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
 }
 
+.sv-gloss-root button.study-tab.is-active,
 .study-tab.is-active {
   background: var(--bg-raised);
   color: var(--rubric-text);
@@ -3110,7 +3190,7 @@ body.is-mobile .sv-g-image-btn {
   resize: vertical;
   border: 1px solid var(--rule, var(--background-modifier-border));
   border-radius: 10px;
-  background: var(--bg, var(--background-primary));
+  background: var(--bg-raised, var(--background-primary));
   color: var(--ink, var(--text-normal));
   box-shadow: none !important;
   outline: none;
@@ -3162,16 +3242,21 @@ body.is-mobile .sv-g-image-btn {
   margin-top: 8px;
 }
 
+.sv-gloss-root button.sv-brief-sec-pill,
 .sv-brief-sec-pill {
+  height: auto;
+  min-height: 0;
   padding: 2px 8px;
   border-radius: 99px;
   border: 1px solid var(--rule);
   background: var(--bg-sunk);
+  box-shadow: none;
   color: var(--ink-2);
   font-size: 11.5px;
   cursor: pointer;
 }
 
+.sv-gloss-root button.sv-brief-sec-pill:hover,
 .sv-brief-sec-pill:hover {
   border-color: var(--rubric-line);
   color: var(--rubric-text);
@@ -3193,9 +3278,14 @@ body.is-mobile .sv-g-image-btn {
   flex-shrink: 0;
   width: 100%;
   box-sizing: border-box;
-  padding: 8px 12px 10px;
+  padding: 8px 12px 12px;
   border-top: 1px solid var(--rule);
-  background: var(--bg);
+  background: transparent;
+}
+
+/* Clear desktop floating bottom-right status bar when docked in the right split */
+body:not(.is-mobile):has(.status-bar) .workspace-split.mod-right-split .sv-gloss-root .sv-gm-composer {
+  padding-bottom: 36px;
 }
 
 .sv-gm-starters {
@@ -3245,19 +3335,25 @@ body.is-mobile .sv-g-image-btn {
   line-height: 1.35;
 }
 
+.sv-gloss-root button.sv-gm-tool-toggle,
+.sv-lens button.sv-gm-tool-toggle,
 .sv-gm-tool-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 24px;
   height: 24px;
+  min-height: 0;
   border-radius: 99px;
   border: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--ink-3);
   cursor: pointer;
 }
 
+.sv-gloss-root button.sv-gm-tool-toggle.is-on,
+.sv-lens button.sv-gm-tool-toggle.is-on,
 .sv-gm-tool-toggle.is-on {
   background: var(--rubric-wash);
   color: var(--rubric-text);
@@ -3304,16 +3400,19 @@ body.is-mobile .sv-g-image-btn {
   overflow-x: auto;
 }
 
+.sv-lens button.lens-btn,
 .lens-btn {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 5px;
   height: 30px;
+  min-height: 0;
   padding: 0 9px;
   border: 0;
   border-radius: 9px;
   background: transparent;
+  box-shadow: none;
   color: var(--lens-fg);
   font-size: 12.5px;
   font-weight: 500;
@@ -3321,10 +3420,12 @@ body.is-mobile .sv-g-image-btn {
   cursor: pointer;
 }
 
+.sv-lens button.lens-btn:hover,
 .lens-btn:hover {
   background: var(--lens-hover);
 }
 
+.sv-lens button.sv-lens-icon,
 .sv-lens-icon {
   padding: 0 7px;
   color: var(--lens-mute);
@@ -3386,21 +3487,26 @@ button.lens-dot.is-on {
   gap: 2px;
 }
 
+.sv-lens button.sv-lens-menu-item,
 .sv-lens-menu-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
+  height: auto;
+  min-height: 0;
   padding: 6px 9px;
   border: 0;
   border-radius: 8px;
   background: transparent;
+  box-shadow: none;
   color: var(--lens-fg);
   font-size: 12.5px;
   cursor: pointer;
   text-align: left;
 }
 
+.sv-lens button.sv-lens-menu-item:hover,
 .sv-lens-menu-item:hover {
   background: var(--lens-hover);
 }
@@ -3484,18 +3590,22 @@ button.lens-starter:hover,
   resize: vertical;
   border: 1px solid var(--lens-border);
   border-radius: 8px;
-  background: var(--bg);
+  background: var(--bg-raised);
   color: var(--ink);
   padding: 6px 8px;
   font-size: 13px;
 }
 
+.sv-lens button.sv-lens-save-note,
 .sv-lens-save-note {
+  height: auto;
+  min-height: 0;
   margin-top: 6px;
   padding: 5px 12px;
   border-radius: 8px;
   border: 0;
   background: var(--rubric);
+  box-shadow: none;
   color: #fff;
   font-size: 12px;
   font-weight: 500;
@@ -3521,7 +3631,7 @@ button.lens-starter:hover,
 
 .sv-gloss-root .gloss[data-action="simplify"] {
   --card-accent: #b99145;
-  --card-accent-text: #967028;
+  --card-accent-text: #7a5818;
   --card-accent-line: rgb(185 145 69 / 0.5);
   --card-accent-wash: rgb(185 145 69 / 0.08);
 }
@@ -3742,7 +3852,7 @@ button.lens-starter:hover,
 /* Mobile & Tablet (finger + Apple Pencil Scribble) */
 body.is-mobile .sv-gloss-root .sv-gm-composer {
   padding: 6px 10px 10px !important;
-  background: var(--bg);
+  background: transparent;
 }
 
 body.is-mobile .sv-gloss-root .sv-gm-composer-form {
@@ -4024,8 +4134,8 @@ button.sv-img-explain-pill {
   padding: 0 10px !important;
   border-radius: 99px;
   border: 1px solid rgb(255 255 255 / 0.16);
-  background: rgb(28 25 23 / 0.84) !important;
-  color: #faf7f2 !important;
+  background: rgb(20 22 28 / 0.84) !important;
+  color: #f8fafc !important;
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.22) !important;
   backdrop-filter: blur(8px);
   font-size: 12px;
@@ -4036,7 +4146,7 @@ button.sv-img-explain-pill {
 
 button.sv-img-explain-pill:hover {
   transform: translateY(-1px);
-  background: rgb(28 25 23 / 0.95) !important;
+  background: rgb(20 22 28 / 0.95) !important;
 }
 
 @keyframes sv-jump-highlight {

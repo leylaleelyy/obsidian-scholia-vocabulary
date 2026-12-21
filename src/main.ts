@@ -6,8 +6,9 @@ import {
   isAIConfigured,
   lookupBestDefinition,
 } from "./ai";
-import { SoundFX } from "./audio";
+import { SoundFX, Speech } from "./audio";
 import { shrinkImageElementForVision } from "./glossAi";
+import { closeImageLightbox } from "./glossCard";
 import { GlossController } from "./glossController";
 import { GlossAction } from "./glossModel";
 import { GlossMarginView, VIEW_TYPE_GLOSS } from "./glossView";
@@ -219,64 +220,95 @@ export default class ScholiaVocabularyPlugin extends Plugin {
       if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
 
       const rawTarget = ev.target as HTMLElement | null;
-      const md = this.app.workspace.getActiveViewOfType(MarkdownView);
-      if (!md?.file) return;
-
-      const wordEl = rawTarget?.closest<HTMLElement>(
-        "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai"
-      );
-      if (wordEl) {
-        let word = "";
-        if (wordEl.tagName === "RUBY") {
-          wordEl.childNodes.forEach((n) => {
-            if (n.nodeType === Node.TEXT_NODE) word += n.nodeValue ?? "";
-          });
-          word = word.trim();
-        } else {
-          word = (wordEl.textContent ?? "").trim();
+      if (!rawTarget) return;
+      let md: MarkdownView | null = null;
+      for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+        if (leaf.view instanceof MarkdownView && leaf.view.containerEl.contains(rawTarget)) {
+          md = leaf.view;
+          break;
         }
-        if (!word) word = (wordEl.dataset.svWord ?? "").trim();
-        if (!word) return;
-
-        const line =
-          md.getMode() === "source" ? md.editor.getCursor("from").line + 1 : undefined;
-        void this.openWordWiseDictionaryGloss(md.file.path, word, line);
-        return;
       }
+      if (!md) md = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (!md?.file) return;
+      const activeFilePath = md.file.path;
 
-      const annEl = rawTarget?.closest<HTMLElement>("span.sv-ann-hl");
+      const annEl = rawTarget.closest<HTMLElement>("span.sv-ann-hl");
       const annId = annEl?.dataset.svAnnId;
-      if (annId) {
-        document.querySelectorAll(".sv-ann-hl.is-active, .sv-gloss-hl.is-active").forEach((el) => el.removeClass("is-active"));
+      if (annId && annEl) {
+        document
+          .querySelectorAll(".sv-ann-hl.is-active, .sv-gloss-hl.is-active")
+          .forEach((el) => el.removeClass("is-active"));
         annEl.addClass("is-active");
         void (async () => {
-          const view = await this.activateGlossMarginView(md.file!.path);
+          const view = await this.activateGlossMarginView(activeFilePath);
           this.glossController.setActiveId(annId, true);
           view?.scrollToCard(annId);
         })();
         return;
       }
 
-      const glossEl = rawTarget?.closest<HTMLElement>("span.sv-gloss-hl");
+      const glossEl = rawTarget.closest<HTMLElement>("span.sv-gloss-hl");
       const glossId = glossEl?.dataset.svGlossId;
-      if (glossId) {
-        document.querySelectorAll(".sv-ann-hl.is-active, .sv-gloss-hl.is-active").forEach((el) => el.removeClass("is-active"));
-        glossEl.addClass("is-active");
-        void (async () => {
-          const list = this.store.getGlosses(md.file!.path);
-          for (const g of list) {
-            if (g.id !== glossId && !g.collapsed) {
-              g.collapsed = true;
-              await this.store.upsertGloss(g, true);
-            } else if (g.id === glossId && g.collapsed) {
-              g.collapsed = false;
-              await this.store.upsertGloss(g, true);
+      const wordEl = rawTarget.closest<HTMLElement>(
+        "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai"
+      );
+
+      // Prefer activating an existing Gloss card unless the user clicked a distinct Word Wise word inside a long glossed passage
+      if (glossId && glossEl) {
+        const matchedGloss = this.store.getGlosses(activeFilePath).find((g) => g.id === glossId);
+        const wordText = wordEl ? extractCleanBlockText(wordEl).trim() : "";
+        const isSameTarget =
+          !wordEl ||
+          !matchedGloss ||
+          matchedGloss.action === "define" ||
+          (matchedGloss.quote ?? "").trim().toLowerCase() === wordText.toLowerCase();
+        if (isSameTarget) {
+          document
+            .querySelectorAll(".sv-ann-hl.is-active, .sv-gloss-hl.is-active")
+            .forEach((el) => el.removeClass("is-active"));
+          glossEl.addClass("is-active");
+          void (async () => {
+            const list = this.store.getGlosses(activeFilePath);
+            for (const g of list) {
+              if (g.id !== glossId && !g.collapsed) {
+                g.collapsed = true;
+                await this.store.upsertGloss(g, true);
+              } else if (g.id === glossId && g.collapsed) {
+                g.collapsed = false;
+                await this.store.upsertGloss(g, true);
+              }
             }
-          }
-          const view = await this.activateGlossMarginView(md.file!.path);
-          this.glossController.setActiveId(glossId, true);
-          view?.scrollToCard(glossId);
-        })();
+            const view = await this.activateGlossMarginView(activeFilePath);
+            this.glossController.setActiveId(glossId, true);
+            view?.scrollToCard(glossId);
+          })();
+          return;
+        }
+      }
+
+      if (wordEl) {
+        let word = extractCleanBlockText(wordEl).trim();
+        if (!word) word = (wordEl.dataset.svWord ?? "").trim();
+        if (!word) return;
+
+        let line: number | undefined;
+        if (md.getMode() === "source") {
+          const cm = (
+            md.editor as unknown as {
+              cm?: {
+                posAtCoords?: (c: { x: number; y: number }) => number | null;
+                state: { doc: { lineAt: (pos: number) => { number: number } } };
+              };
+            }
+          ).cm;
+          const pos = cm?.posAtCoords?.({ x: ev.clientX, y: ev.clientY }) ?? null;
+          line =
+            pos !== null && cm
+              ? cm.state.doc.lineAt(pos).number
+              : md.editor.getCursor("from").line + 1;
+        }
+        void this.openWordWiseDictionaryGloss(activeFilePath, word, line);
+        return;
       }
     });
 
@@ -302,7 +334,7 @@ export default class ScholiaVocabularyPlugin extends Plugin {
                     "yellow",
                     line
                   );
-                  gView?.scrollToCard(ann.id);
+                  if (ann) gView?.scrollToCard(ann.id);
                 })();
               });
           });
@@ -350,6 +382,16 @@ export default class ScholiaVocabularyPlugin extends Plugin {
       }
 
       if (!el?.closest(".markdown-preview-view")) return;
+      const sel = window.getSelection();
+      const hasSel = Boolean(sel && !sel.isCollapsed && sel.toString().trim().length > 0);
+      if (
+        !hasSel &&
+        el.closest(
+          "a, button, input, textarea, select, code, pre, .mod-header, .inline-title, .metadata-container, .sdk-page-props, .callout-fold"
+        )
+      ) {
+        return;
+      }
       const target = this.getReadingViewWordContext(ev);
       if (!target || !target.word || target.word.length > 60) return;
 
@@ -370,7 +412,7 @@ export default class ScholiaVocabularyPlugin extends Plugin {
           });
       });
 
-      const rawSel = window.getSelection()?.toString() ?? "";
+      const rawSel = extractCleanSelectionText(window.getSelection());
       if (rawSel.trim()) {
         menu.addSeparator();
         menu.addItem((item) => {
@@ -411,6 +453,12 @@ export default class ScholiaVocabularyPlugin extends Plugin {
         this.hideImageExplainPill();
       }
     });
+
+    this.registerDomEvent(document, "scroll", () => this.hideImageExplainPill(), true);
+    this.registerDomEvent(window, "resize", () => this.hideImageExplainPill());
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", () => this.hideImageExplainPill())
+    );
 
     // Highlight saved words + Word Wise in both Live Preview / Source Editor and Reading View
     const editorHL = createEditorHighlightExtension(this.store);
@@ -589,7 +637,7 @@ export default class ScholiaVocabularyPlugin extends Plugin {
     blockId: string;
   } | null {
     const sel = window.getSelection();
-    let word = sel?.toString().trim() ?? "";
+    let word = extractCleanSelectionText(sel).trim();
     let blockEl: HTMLElement | null = null;
 
     if (word && sel?.anchorNode) {
@@ -601,9 +649,44 @@ export default class ScholiaVocabularyPlugin extends Plugin {
     } else if (ev && typeof document.caretRangeFromPoint === "function") {
       const range = document.caretRangeFromPoint(ev.clientX, ev.clientY);
       if (range && range.startContainer.nodeType === Node.TEXT_NODE) {
-        const text = range.startContainer.textContent ?? "";
-        word = extractWordAtCursor(text, range.startOffset);
         const parentEl = range.startContainer.parentElement;
+        const rubyEl = parentEl?.closest<HTMLElement>("ruby.sv-ww-ruby");
+        const hitPad = 14;
+        if (rubyEl) {
+          const r = rubyEl.getBoundingClientRect();
+          if (
+            ev.clientX >= r.left - hitPad &&
+            ev.clientX <= r.right + hitPad &&
+            ev.clientY >= r.top - hitPad &&
+            ev.clientY <= r.bottom + hitPad
+          ) {
+            word = extractCleanBlockText(rubyEl).trim();
+          }
+        } else {
+          const text = range.startContainer.textContent ?? "";
+          const isWordChar = (c: string) => /[A-Za-z'-]/.test(c);
+          let idx = Math.min(Math.max(range.startOffset, 0), Math.max(0, text.length - 1));
+          if (!isWordChar(text[idx]) && idx > 0 && isWordChar(text[idx - 1])) idx -= 1;
+          if (text && isWordChar(text[idx])) {
+            let s = idx;
+            let e = idx;
+            while (s > 0 && isWordChar(text[s - 1])) s--;
+            while (e < text.length && isWordChar(text[e])) e++;
+            const wordRange = document.createRange();
+            wordRange.setStart(range.startContainer, s);
+            wordRange.setEnd(range.startContainer, e);
+            const r = wordRange.getBoundingClientRect();
+            if (
+              ev.clientX >= r.left - hitPad &&
+              ev.clientX <= r.right + hitPad &&
+              ev.clientY >= r.top - hitPad &&
+              ev.clientY <= r.bottom + hitPad
+            ) {
+              const raw = text.slice(s, e).replace(/^['-]+|['-]+$/g, "");
+              if (/[A-Za-z]/.test(raw)) word = raw;
+            }
+          }
+        }
         blockEl = parentEl?.closest("p, li, blockquote, h1, h2, h3, h4, h5, h6, td") ?? parentEl;
       }
     }
@@ -746,6 +829,9 @@ export default class ScholiaVocabularyPlugin extends Plugin {
   async onunload(): Promise<void> {
     this.lensController?.destroy();
     this.hideImageExplainPill();
+    closeImageLightbox();
+    Speech.stop();
+    SoundFX.dispose();
   }
 
   private showImageExplainPill(imgEl: HTMLImageElement): void {
@@ -912,6 +998,13 @@ function extractCleanBlockText(el: HTMLElement): string {
   const clone = el.cloneNode(true) as HTMLElement;
   clone.querySelectorAll("rt").forEach((rt) => rt.remove());
   return clone.textContent ?? "";
+}
+
+function extractCleanSelectionText(sel: Selection | null): string {
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return "";
+  const frag = sel.getRangeAt(0).cloneContents();
+  frag.querySelectorAll("rt").forEach((rt) => rt.remove());
+  return frag.textContent ?? sel.toString();
 }
 
 function extractWordAtCursor(line: string, ch: number): string {

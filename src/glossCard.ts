@@ -113,11 +113,12 @@ function renderInline(
     } else if (/^\[\d+\]$/.test(tok)) {
       const n = parseInt(tok.slice(1, -1), 10);
       const src = opts.webSources?.find((s) => s.n === n);
-      if (src) {
+      const safeHref = safeExternalUrl(src?.url);
+      if (src && safeHref) {
         parent.createEl("a", {
           cls: "cite cite-web",
           text: String(n),
-          attr: { href: src.url, target: "_blank", rel: "noopener noreferrer", title: src.title },
+          attr: { href: safeHref, target: "_blank", rel: "noopener noreferrer", title: src.title },
         });
       } else {
         parent.appendText(tok);
@@ -128,6 +129,21 @@ function renderInline(
 
   if (last < text.length) {
     parent.appendText(text.slice(last));
+  }
+}
+
+function safeExternalUrl(raw: string | undefined): string {
+  const u = (raw ?? "").trim();
+  return /^https?:\/\//i.test(u) ? u : "";
+}
+
+let activeLightboxCleanup: (() => void) | null = null;
+
+export function closeImageLightbox(): void {
+  if (activeLightboxCleanup) {
+    const fn = activeLightboxCleanup;
+    activeLightboxCleanup = null;
+    fn();
   }
 }
 
@@ -560,10 +576,16 @@ function renderTurnBody(
     const ol = wrap.createEl("ol", { cls: "sources sv-g-sources" });
     for (const s of turn.webSources) {
       const li = ol.createEl("li");
-      li.createEl("a", {
-        text: `[${s.n}] ${s.title} (${s.site})`,
-        attr: { href: s.url, target: "_blank", rel: "noopener noreferrer" },
-      });
+      const safeHref = safeExternalUrl(s.url);
+      const label = `[${s.n}] ${s.title} (${s.site})`;
+      if (safeHref) {
+        li.createEl("a", {
+          text: label,
+          attr: { href: safeHref, target: "_blank", rel: "noopener noreferrer" },
+        });
+      } else {
+        li.createSpan({ text: label });
+      }
     }
   }
 }
@@ -753,13 +775,27 @@ export function renderNoteCard(
       cb.onChangeColor(c);
     });
   }
+  let deleted = false;
+  let blurTimer: number | null = null;
   const del = right.createEl("button", {
     cls: "sv-g-icon-btn",
     attr: { type: "button", title: zh ? "删除" : "Delete" },
   });
   setIcon(del, "trash-2");
+  del.addEventListener("pointerdown", () => {
+    deleted = true;
+    if (blurTimer !== null) {
+      window.clearTimeout(blurTimer);
+      blurTimer = null;
+    }
+  });
   del.addEventListener("click", (e) => {
     e.stopPropagation();
+    deleted = true;
+    if (blurTimer !== null) {
+      window.clearTimeout(blurTimer);
+      blurTimer = null;
+    }
     cb.onDelete();
   });
 
@@ -776,10 +812,14 @@ export function renderNoteCard(
   ta.addEventListener("pointerdown", (e) => e.stopPropagation());
   ta.addEventListener("click", (e) => e.stopPropagation());
   ta.addEventListener("blur", () => {
+    if (deleted) return;
     const next = ta.value.trim();
     if (next !== (ann.note ?? "").trim()) {
       // Defer slightly so tapping a card button (color/delete) completes click before re-render
-      window.setTimeout(() => cb.onUpdateNote(next), 120);
+      blurTimer = window.setTimeout(() => {
+        blurTimer = null;
+        if (!deleted) cb.onUpdateNote(next);
+      }, 120);
     }
   });
 
@@ -865,6 +905,7 @@ async function saveImageFile(dataUrl: string, zh: boolean): Promise<void> {
 }
 
 function openImageLightbox(src: string, alt: string, zh: boolean): void {
+  closeImageLightbox();
   const existing = document.querySelector(".sv-g-lightbox");
   if (existing) existing.remove();
 
@@ -928,7 +969,9 @@ function openImageLightbox(src: string, alt: string, zh: boolean): void {
   const close = () => {
     window.removeEventListener("keydown", onKey);
     overlay.remove();
+    if (activeLightboxCleanup === close) activeLightboxCleanup = null;
   };
+  activeLightboxCleanup = close;
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();

@@ -282,6 +282,7 @@ export class GlossController {
           this.emit();
           try {
             const found = await runWebSearch(query, s);
+            if (ctrl.signal.aborted) return;
             if (found.sources.length > 0) {
               turn.webSources = found.sources;
               webContext = webBlock(found.sources, found.excerpts);
@@ -294,6 +295,7 @@ export class GlossController {
           }
         }
       }
+      if (ctrl.signal.aborted) return;
 
       // Follow-ups default to text; only force image on the initial illustrate turn or when explicitly toggled
       const wantImage = (isFirstTurn && record.action === "illustrate") || Boolean(opts?.illustrate);
@@ -377,6 +379,8 @@ export class GlossController {
         },
       });
 
+      if (ctrl.signal.aborted) return;
+
       // If user explicitly requested illustration and the chat model didn't invoke tool, generate directly
       if (wantImage && (!turn.images || turn.images.length === 0) && isImageGenConfigured(s)) {
         turn.generatingImage = record.quote || record.question || "illustration";
@@ -388,6 +392,7 @@ export class GlossController {
             result.text
           ).slice(0, 500)}`;
           const img = await runImageGeneration(imgPrompt, s);
+          if (ctrl.signal.aborted) return;
           turn.images = [img];
         } catch {
           // ignore if image API fails after text succeeded
@@ -395,6 +400,7 @@ export class GlossController {
           turn.generatingImage = undefined;
         }
       }
+      if (ctrl.signal.aborted) return;
 
       turn.loading = false;
       turn.searching = undefined;
@@ -406,10 +412,12 @@ export class GlossController {
       await this.store.upsertGloss(record);
     } catch (err) {
       if (ctrl.signal.aborted) {
-        turn.loading = false;
-        turn.searching = undefined;
-        turn.generatingImage = undefined;
-        await this.store.upsertGloss(record);
+        if (this.controllers.get(record.id) === ctrl) {
+          turn.loading = false;
+          turn.searching = undefined;
+          turn.generatingImage = undefined;
+          await this.store.upsertGloss(record);
+        }
       } else {
         turn.loading = false;
         turn.searching = undefined;
@@ -418,7 +426,9 @@ export class GlossController {
         await this.store.upsertGloss(record);
       }
     } finally {
-      this.controllers.delete(record.id);
+      if (this.controllers.get(record.id) === ctrl) {
+        this.controllers.delete(record.id);
+      }
       this.emit();
     }
   }
@@ -450,7 +460,7 @@ export class GlossController {
     color: MarkerColor,
     line?: number,
     note?: string
-  ): Promise<NoteAnnotation> {
+  ): Promise<NoteAnnotation | null> {
     const paras = await this.readNoteParagraphs(articlePath);
     const para = findParaForLocation(paras, line, quote);
     const now = Date.now();
@@ -458,8 +468,15 @@ export class GlossController {
       .getAnnotations(articlePath)
       .find((a) => a.quote.trim() === quote.trim());
 
+    // Toggle off when clicking the same active highlight color on a note-less highlight
+    if (existing && note === undefined && existing.color === color && !existing.note?.trim()) {
+      if (this.activeId === existing.id) this.activeId = null;
+      await this.store.deleteAnnotation(articlePath, existing.id);
+      return null;
+    }
+
     const ann: NoteAnnotation = existing
-      ? { ...existing, color, ...(note !== undefined ? { note } : {}), updatedAt: now }
+      ? { ...existing, color, ...(note !== undefined ? { note } : {}), ...(para ? { para } : {}), updatedAt: now }
       : {
           id: newId("n"),
           articlePath,
@@ -510,9 +527,10 @@ export class GlossController {
     const paras = await this.readNoteParagraphs(articlePath);
     if (paras.length === 0) return;
 
+    const quotePara = quote ? findParaForLocation(paras, undefined, quote) : undefined;
     const resolvedPara =
-      (paraNum && paraNum > 0 ? paraNum : undefined) ??
-      findParaForLocation(paras, undefined, quote);
+      quotePara ??
+      (paraNum && paraNum > 0 ? paraNum : undefined);
     const target = (resolvedPara ? paras.find((p) => p.n === resolvedPara) : undefined) ?? paras[0];
     if (!target) return;
 
@@ -544,7 +562,7 @@ export class GlossController {
       );
     } else {
       mdView.previewMode?.applyScroll(zeroLine);
-      // Also scroll matching DOM block in Reading View for exact visual centering
+      // Scroll matching DOM block in Reading View after virtualized preview renders
       const container = mdView.previewMode?.containerEl;
       const needle = (quote || target.text)
         .replace(/[#>*_`\[\]]/g, "")
@@ -553,24 +571,26 @@ export class GlossController {
         .slice(0, 48)
         .toLowerCase();
       if (container && needle) {
-        const blocks = container.querySelectorAll<HTMLElement>(
-          ".markdown-preview-sizer p, .markdown-preview-sizer li, .markdown-preview-sizer blockquote, .markdown-preview-sizer h1, .markdown-preview-sizer h2, .markdown-preview-sizer h3, .markdown-preview-sizer h4"
-        );
-        const cleanBlock = (el: HTMLElement) => {
-          const clone = el.cloneNode(true) as HTMLElement;
-          clone.querySelectorAll("rt").forEach((rt) => rt.remove());
-          return (clone.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-        };
-        const shortNeedle = needle.slice(0, 24);
-        const arr = Array.from(blocks);
-        const hitEl =
-          arr.find((el) => cleanBlock(el).includes(needle)) ??
-          (shortNeedle.length >= 6 ? arr.find((el) => cleanBlock(el).includes(shortNeedle)) : undefined);
-        if (hitEl) {
-          hitEl.scrollIntoView({ behavior: "smooth", block: "center" });
-          hitEl.addClass("sv-jump-flash");
-          window.setTimeout(() => hitEl.removeClass("sv-jump-flash"), 1400);
-        }
+        window.setTimeout(() => {
+          const blocks = container.querySelectorAll<HTMLElement>(
+            ".markdown-preview-sizer p, .markdown-preview-sizer li, .markdown-preview-sizer blockquote, .markdown-preview-sizer h1, .markdown-preview-sizer h2, .markdown-preview-sizer h3, .markdown-preview-sizer h4"
+          );
+          const cleanBlock = (el: HTMLElement) => {
+            const clone = el.cloneNode(true) as HTMLElement;
+            clone.querySelectorAll("rt").forEach((rt) => rt.remove());
+            return (clone.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+          };
+          const shortNeedle = needle.slice(0, 24);
+          const arr = Array.from(blocks);
+          const hitEl =
+            arr.find((el) => cleanBlock(el).includes(needle)) ??
+            (shortNeedle.length >= 4 ? arr.find((el) => cleanBlock(el).includes(shortNeedle)) : undefined);
+          if (hitEl) {
+            hitEl.scrollIntoView({ behavior: "smooth", block: "center" });
+            hitEl.addClass("sv-jump-flash");
+            window.setTimeout(() => hitEl.removeClass("sv-jump-flash"), 1400);
+          }
+        }, 50);
       }
     }
   }

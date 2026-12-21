@@ -95,6 +95,7 @@ export class LensController {
     registerDomEvent(document, "keydown", (ev: Event) => {
       if (!this.el || !this.snapshot) return;
       const ke = ev as KeyboardEvent;
+      if (ke.isComposing) return;
       if (ke.key === "Escape") {
         ke.preventDefault();
         this.hide();
@@ -109,8 +110,16 @@ export class LensController {
         ke.key.length === 1 &&
         /\S/.test(ke.key)
       ) {
-        const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
-        if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (
+          activeEl &&
+          (activeEl.tagName === "INPUT" ||
+            activeEl.tagName === "TEXTAREA" ||
+            activeEl.isContentEditable ||
+            Boolean(activeEl.closest(".cm-editor, [contenteditable='true']")))
+        ) {
+          return;
+        }
         ke.preventDefault();
         this.mode = "ask";
         this.render(ke.key);
@@ -123,6 +132,10 @@ export class LensController {
   }
 
   hide(): void {
+    if (this.selTimer !== null) {
+      window.clearTimeout(this.selTimer);
+      this.selTimer = null;
+    }
     if (this.el) {
       this.el.remove();
       this.el = null;
@@ -135,8 +148,6 @@ export class LensController {
 
   private checkSelection(): void {
     if (!this.store.settings.lensEnabled) return;
-    const md = this.app.workspace.getActiveViewOfType(MarkdownView);
-    if (!md?.file) return;
 
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
@@ -150,10 +161,27 @@ export class LensController {
       : range.commonAncestorContainer) as HTMLElement | null;
 
     if (!anchorEl) return;
+    if (
+      anchorEl.closest(
+        ".mod-header, .inline-title, .metadata-container, .sdk-page-props, .frontmatter, .frontmatter-container, code, pre, mjx-container, .math, .katex"
+      )
+    ) {
+      return;
+    }
     const inNote = Boolean(
       anchorEl.closest(".markdown-preview-view") || anchorEl.closest(".cm-editor")
     );
     if (!inNote) return;
+
+    let md: MarkdownView | null = null;
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      if (leaf.view instanceof MarkdownView && leaf.view.containerEl.contains(anchorEl)) {
+        md = leaf.view;
+        break;
+      }
+    }
+    if (!md) md = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!md?.file) return;
 
     const rect = range.getBoundingClientRect();
     if (!rect || (rect.width === 0 && rect.height === 0)) return;
@@ -184,6 +212,9 @@ export class LensController {
 
     const zh = this.store.settings.lang === "zh";
     const { quote, articlePath, line } = this.snapshot;
+    const existingAnn = this.store
+      .getAnnotations(articlePath)
+      .find((a) => a.quote.trim() === quote.trim());
 
     if (this.mode === "actions") {
       const row = el.createDiv({ cls: "sv-lens-row" });
@@ -224,7 +255,7 @@ export class LensController {
       // 4-color marker dots
       for (const c of MARKER_COLORS) {
         const dot = row.createEl("button", {
-          cls: `lens-dot sv-marker-${c}`,
+          cls: `lens-dot sv-marker-${c}${existingAnn?.color === c ? " is-on" : ""}`,
           attr: { type: "button", title: zh ? `高亮 (${c})` : `Highlight (${c})` },
         });
         dot.addEventListener("click", async () => {
@@ -243,6 +274,7 @@ export class LensController {
       });
       setIcon(noteBtn, "pencil");
       noteBtn.addEventListener("click", () => {
+        if (existingAnn) this.selectedColor = existingAnn.color;
         this.mode = "note";
         this.render();
       });
@@ -349,6 +381,7 @@ export class LensController {
         cls: "sv-lens-textarea",
         attr: { rows: "2", placeholder: zh ? "写下批注… (Ctrl+Enter 保存)" : "Write a note… (Ctrl+Enter)" },
       });
+      if (existingAnn?.note) ta.value = existingAnn.note;
       const saveBtn = wrap.createEl("button", {
         cls: "sv-lens-save-note",
         text: zh ? "保存批注" : "Save note",

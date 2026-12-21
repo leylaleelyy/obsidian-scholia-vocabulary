@@ -135,10 +135,8 @@ export class VocabStore {
       ...(raw?.settings ?? {}),
       aiProfiles: { ...(raw?.settings?.aiProfiles ?? {}) },
     };
-    if (this.settings.webSearchProvider === "none" && !this.settings.webSearchApiKey) {
-      this.settings.webSearchProvider = "free";
-    }
-    this.entries = Array.isArray(raw?.vocabulary) ? raw.vocabulary : [];
+    const loadedEntries = Array.isArray(raw?.vocabulary) ? raw.vocabulary : [];
+    this.entries = loadedEntries.map((e) => sanitizeVocabularyEntry(e));
     this.wordWiseCache = raw?.wordWiseCache ?? {};
     this.glosses = raw?.glosses ?? {};
     this.annotations = raw?.annotations ?? {};
@@ -344,8 +342,13 @@ export class VocabStore {
       }
       const pick = (incoming: string, current: string) =>
         preserveExistingDefinition
-          ? current.trim() || incoming.trim()
-          : incoming.trim() || current.trim();
+          ? sanitizeVocabText(current).trim() || sanitizeVocabText(incoming).trim()
+          : sanitizeVocabText(incoming).trim() || sanitizeVocabText(current).trim();
+      const nextCollocations = pick(
+        definition.collocations ?? "",
+        existing.definition.collocations ?? ""
+      );
+      const nextTip = pick(definition.tip ?? "", existing.definition.tip ?? "");
       const updated: VocabularyEntry = {
         ...existing,
         surface: surface.trim() || existing.surface,
@@ -355,8 +358,10 @@ export class VocabStore {
           pronunciation: pick(definition.pronunciation, existing.definition.pronunciation),
           english: pick(definition.english, existing.definition.english),
           native: pick(definition.native, existing.definition.native),
+          ...(nextCollocations ? { collocations: nextCollocations } : {}),
+          ...(nextTip ? { tip: nextTip } : {}),
         },
-        sources,
+        sources: sources.map((s) => ({ ...s, sentence: sanitizeVocabText(s.sentence) })),
         updatedAt: now,
       };
       this.entries[idx] = updated;
@@ -364,7 +369,7 @@ export class VocabStore {
       return { entry: updated, existed: true, addedSource };
     }
 
-    const created = createEntry(surface, definition, source, now);
+    const created = sanitizeVocabularyEntry(createEntry(surface, definition, source, now));
     this.entries.unshift(created);
     await this.save();
     return { entry: created, existed: false, addedSource: Boolean(source) };
@@ -586,7 +591,9 @@ function renderWordMarkdown(entry: VocabularyEntry): string {
         ? `[[${s.articleId.replace(/\.md$/, "")}|${s.title || s.articleId}]]`
         : s.title || s.articleId;
       if (s.sentence) {
-        lines.push(`> ${s.sentence}`);
+        for (const ln of s.sentence.split(/\r?\n/)) {
+          lines.push(`> ${ln}`);
+        }
       }
       if (link) {
         lines.push(`> — ${link}`);
@@ -598,5 +605,38 @@ function renderWordMarkdown(entry: VocabularyEntry): string {
 }
 
 function escapeYaml(s: string): string {
-  return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, "\\n");
+}
+
+function sanitizeVocabText(s?: string): string {
+  if (!s) return "";
+  return s.replace(/<br\s*\/?>/gi, "\n");
+}
+
+function sanitizeVocabularyEntry(entry: VocabularyEntry): VocabularyEntry {
+  const d = entry.definition ?? {
+    word: entry.surface ?? "",
+    partOfSpeech: "",
+    pronunciation: "",
+    english: "",
+    native: "",
+  };
+  const collocations = sanitizeVocabText(d.collocations).trim();
+  const tip = sanitizeVocabText(d.tip).trim();
+  return {
+    ...entry,
+    definition: {
+      ...d,
+      english: sanitizeVocabText(d.english),
+      native: sanitizeVocabText(d.native),
+      ...(collocations ? { collocations } : {}),
+      ...(tip ? { tip } : {}),
+    },
+    sources: Array.isArray(entry.sources)
+      ? entry.sources.map((s) => ({
+          ...s,
+          sentence: sanitizeVocabText(s.sentence),
+        }))
+      : [],
+  };
 }

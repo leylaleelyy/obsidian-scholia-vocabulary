@@ -81,6 +81,13 @@ class SoundFXController {
       { freq: 1046.5, start: 0.27, dur: 0.36, amp: 0.26 },
     ]);
   }
+
+  dispose(): void {
+    if (this.ctx) {
+      void this.ctx.close().catch(() => {});
+      this.ctx = null;
+    }
+  }
 }
 
 class SpeechController {

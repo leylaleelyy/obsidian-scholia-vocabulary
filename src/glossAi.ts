@@ -54,6 +54,12 @@ export const ARTICLE_QUESTIONS = [
   "What would a sharp skeptic say?",
 ];
 
+export const ARTICLE_QUESTIONS_ZH = [
+  "用三句话概括这篇文章的核心论点是什么？",
+  "作者最依赖的关键论据有哪些？",
+  "敏锐的怀疑者会提出什么反驳？",
+];
+
 export const isShortSelection = (quote: string): boolean =>
   quote.trim().split(/\s+/).filter(Boolean).length <= 4;
 
@@ -897,6 +903,7 @@ async function executeOpenAIStreamRound(
   body: Record<string, unknown>,
   opts: StreamGlossOptions
 ): Promise<OpenAIRoundResult> {
+  let gotHttpResponse = false;
   // Try streaming fetch first
   try {
     const res = await fetch(url, {
@@ -905,10 +912,12 @@ async function executeOpenAIStreamRound(
       body: JSON.stringify({ ...body, stream_options: { include_usage: true } }),
       signal: opts.signal,
     });
+    gotHttpResponse = true;
 
-    // Some OpenAI-compat proxies reject stream_options or tools; retry cleanly without them
-    if (res.status === 400 && (body.tools || true)) {
+    // Some OpenAI-compat proxies reject stream_options or tools; retry once cleanly without them
+    if (res.status === 400) {
       const retryBody = { ...body };
+      delete retryBody.stream_options;
       delete retryBody.tools;
       delete retryBody.tool_choice;
       const retryRes = await fetch(url, {
@@ -935,8 +944,9 @@ async function executeOpenAIStreamRound(
 
     return parseOpenAISSE(res, opts);
   } catch (err) {
-    if (opts.signal?.aborted) throw err;
-    // Fallback to Obsidian requestUrl (non-streaming) if fetch was blocked by CORS
+    if (opts.signal?.aborted || gotHttpResponse) throw err;
+    opts.onReset?.();
+    // Fallback to Obsidian requestUrl (non-streaming) if fetch was blocked by CORS / network
     const fallbackBody: Record<string, unknown> = { ...body, stream: false };
     delete fallbackBody.stream_options;
     const res = await requestUrl({
@@ -1081,44 +1091,71 @@ async function runNonOpenAIStreamOrFallback(
           .filter((p): p is { type: "text"; text: string } => p.type === "text")
           .map((p) => p.text)
           .join("\n");
+  const parseDataUrl = (u: string) => {
+    const m = /^data:([^;]+);base64,(.+)$/.exec(u);
+    return m ? { mime: m[1], data: m[2] } : null;
+  };
+
   const sys = messages.filter((m) => m.role === "system").map((m) => textOf(m.content)).join("\n\n");
   const convo = messages.filter((m) => m.role === "user" || m.role === "assistant");
   const lastUser = convo.map((m) => (m.role === "user" ? textOf(m.content) : `Assistant: ${textOf(m.content)}`)).join("\n\n");
-  const req = buildAIRequest(sys, lastUser, config, { maxTokens, temperature });
+  const req = buildAIRequest(sys, lastUser || " ", config, { maxTokens, temperature });
 
-  // Attach any multimodal image_url parts for Anthropic / Gemini
-  const imageUrls: string[] = [];
-  for (const m of convo) {
-    if (Array.isArray(m.content)) {
-      for (const p of m.content) {
-        if (p.type === "image_url" && p.image_url?.url) imageUrls.push(p.image_url.url);
-      }
-    }
-  }
-  if (imageUrls.length > 0 && req.body && typeof req.body === "object") {
-    const parseDataUrl = (u: string) => {
-      const m = /^data:([^;]+);base64,(.+)$/.exec(u);
-      return m ? { mime: m[1], data: m[2] } : null;
-    };
+  if (convo.length > 0 && req.body && typeof req.body === "object") {
     const b = req.body as Record<string, unknown>;
-    if (protocol === "anthropic" && Array.isArray(b.messages) && b.messages[0]) {
-      const msg0 = b.messages[0] as { role: string; content: unknown };
-      const parts: unknown[] = imageUrls
-        .map(parseDataUrl)
-        .filter((x): x is { mime: string; data: string } => Boolean(x))
-        .map((x) => ({ type: "image", source: { type: "base64", media_type: x.mime, data: x.data } }));
-      if (parts.length > 0) {
-        parts.push({ type: "text", text: String(msg0.content ?? "") });
-        msg0.content = parts;
-      }
-    } else if (protocol === "gemini" && Array.isArray(b.contents) && b.contents[0]) {
-      const c0 = b.contents[0] as { parts?: unknown[] };
-      if (Array.isArray(c0.parts)) {
-        for (const u of imageUrls) {
-          const d = parseDataUrl(u);
-          if (d) c0.parts.unshift({ inlineData: { mimeType: d.mime, data: d.data } });
+    if (protocol === "anthropic") {
+      const anthropicMsgs: Array<{ role: "user" | "assistant"; content: unknown }> = [];
+      for (const m of convo) {
+        const role: "user" | "assistant" = m.role === "assistant" ? "assistant" : "user";
+        let content: unknown;
+        if (typeof m.content === "string") {
+          content = m.content;
+        } else {
+          const parts: unknown[] = [];
+          for (const p of m.content) {
+            if (p.type === "image_url" && p.image_url?.url) {
+              const d = parseDataUrl(p.image_url.url);
+              if (d) parts.push({ type: "image", source: { type: "base64", media_type: d.mime, data: d.data } });
+            } else if (p.type === "text" && p.text) {
+              parts.push({ type: "text", text: p.text });
+            }
+          }
+          content = parts.length > 0 ? parts : textOf(m.content);
+        }
+        const prev = anthropicMsgs[anthropicMsgs.length - 1];
+        if (prev && prev.role === role && typeof prev.content === "string" && typeof content === "string") {
+          prev.content = `${prev.content}\n\n${content}`;
+        } else {
+          anthropicMsgs.push({ role, content });
         }
       }
+      if (anthropicMsgs.length > 0) b.messages = anthropicMsgs;
+    } else if (protocol === "gemini") {
+      const geminiContents: Array<{ role: "user" | "model"; parts: unknown[] }> = [];
+      for (const m of convo) {
+        const role: "user" | "model" = m.role === "assistant" ? "model" : "user";
+        const parts: unknown[] = [];
+        if (typeof m.content === "string") {
+          if (m.content) parts.push({ text: m.content });
+        } else {
+          for (const p of m.content) {
+            if (p.type === "image_url" && p.image_url?.url) {
+              const d = parseDataUrl(p.image_url.url);
+              if (d) parts.push({ inlineData: { mimeType: d.mime, data: d.data } });
+            } else if (p.type === "text" && p.text) {
+              parts.push({ text: p.text });
+            }
+          }
+        }
+        if (parts.length === 0) continue;
+        const prev = geminiContents[geminiContents.length - 1];
+        if (prev && prev.role === role) {
+          prev.parts.push(...parts);
+        } else {
+          geminiContents.push({ role, parts });
+        }
+      }
+      if (geminiContents.length > 0) b.contents = geminiContents;
     }
   }
 

@@ -18,15 +18,22 @@ import { VocabStore } from "./store";
 export class PracticeModal extends Modal {
   private session: PracticeSession;
   private onKeyDownBound: (ev: KeyboardEvent) => void;
+  private speakTimer: number | null = null;
+  private customPoolIds: Set<string> | null = null;
 
   constructor(
     app: App,
     private store: VocabStore,
     words: VocabularyEntry[],
-    initialMode: PracticeMode = "mixed"
+    initialMode: PracticeMode = "mixed",
+    customPool?: VocabularyEntry[]
   ) {
     super(app);
-    this.session = new PracticeSession(words, store.all(), initialMode);
+    const all = store.all();
+    if (customPool && customPool.length > 0 && customPool.length < all.length) {
+      this.customPoolIds = new Set(customPool.map((w) => w.id));
+    }
+    this.session = new PracticeSession(words, all, initialMode);
     this.onKeyDownBound = (ev) => this.handleKeyDown(ev);
   }
 
@@ -40,25 +47,39 @@ export class PracticeModal extends Modal {
   }
 
   onClose(): void {
+    if (this.speakTimer !== null) {
+      window.clearTimeout(this.speakTimer);
+      this.speakTimer = null;
+    }
     window.removeEventListener("keydown", this.onKeyDownBound);
     Speech.stop();
     this.contentEl.empty();
   }
 
   private speakCurrent(): void {
+    if (this.speakTimer !== null) {
+      window.clearTimeout(this.speakTimer);
+      this.speakTimer = null;
+    }
     if (this.session.finished || !this.session.answer) return;
     // Phrase drills must not read the answer aloud before it is produced.
     if (!["listen", "dictation", "flashcard"].includes(this.session.activeKind)) return;
     const word = this.session.answer;
     const accent = this.store.settings.accent;
-    window.setTimeout(() => Speech.say(word, accent, false), 180);
+    this.speakTimer = window.setTimeout(() => {
+      this.speakTimer = null;
+      Speech.say(word, accent, false);
+    }, 180);
   }
 
   private handleKeyDown(ev: KeyboardEvent): void {
     if (this.session.finished) return;
+    if (ev.isComposing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     const target = ev.target as HTMLElement | null;
     const inInput =
-      target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
+      target?.tagName === "INPUT" ||
+      target?.tagName === "TEXTAREA" ||
+      Boolean(target?.isContentEditable);
 
     if (ev.key === "Enter" && !inInput) {
       if (this.session.checked) {
@@ -406,8 +427,8 @@ export class PracticeModal extends Modal {
     if (this.session.cardRevealed) {
       card.createEl("hr", { cls: "sv-divider" });
       const ans = card.createDiv({ cls: "sv-flashcard-answer" });
-      if (d.native) ans.createDiv({ cls: "sv-answer-native", text: d.native });
-      if (d.english) ans.createDiv({ cls: "sv-answer-english", text: d.english });
+      if (d.native) ans.createDiv({ cls: "sv-answer-native", text: this.cleanBreakText(d.native) });
+      if (d.english) ans.createDiv({ cls: "sv-answer-english", text: this.cleanBreakText(d.english) });
       if (d.collocations || d.tip) {
         const notes = ans.createDiv({ cls: "sv-phrase-notes sv-flashcard-notes" });
         if (d.collocations) {
@@ -444,7 +465,7 @@ export class PracticeModal extends Modal {
   private renderPhraseNotes(parent: HTMLElement, entry: VocabularyEntry, t: ReturnType<typeof createTranslator>, revealed: boolean): void {
     const d = entry.definition;
     const box = parent.createDiv({ cls: "sv-phrase-notes" });
-    if (revealed && d.native) box.createDiv({ cls: "sv-dict-native", text: d.native });
+    if (revealed && d.native) box.createDiv({ cls: "sv-dict-native", text: this.cleanBreakText(d.native) });
     if (revealed && d.collocations) {
       const row = box.createDiv({ cls: "sv-phrase-note" });
       row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
@@ -504,7 +525,10 @@ export class PracticeModal extends Modal {
     const answer = this.session.answer;
     const card = stage.createDiv({ cls: "sv-card sv-prompt-card" });
     card.createDiv({ cls: "sv-stage-hint", text: t("practice.recall.hint") });
-    card.createDiv({ cls: "sv-recall-meaning", text: maskPhraseHint(d.native, entry) || maskPhraseHint(d.english, entry) || "—" });
+    card.createDiv({
+      cls: "sv-recall-meaning",
+      text: this.cleanBreakText(maskPhraseHint(d.native, entry) || maskPhraseHint(d.english, entry) || "—"),
+    });
     const meta = card.createDiv({ cls: "sv-word-meta" });
     if (d.partOfSpeech) meta.createSpan({ cls: "sv-pos", text: d.partOfSpeech });
     const words = answer.trim().split(/\s+/).length;
@@ -550,7 +574,7 @@ export class PracticeModal extends Modal {
     card.createDiv({ cls: "sv-serif-word", text: this.session.answer });
     const meta = card.createDiv({ cls: "sv-word-meta" });
     if (d.partOfSpeech) meta.createSpan({ cls: "sv-pos", text: d.partOfSpeech });
-    if (d.native) card.createDiv({ cls: "sv-dict-native", text: d.native });
+    if (d.native) card.createDiv({ cls: "sv-dict-native", text: this.cleanBreakText(d.native) });
     if (d.collocations) {
       const row = card.createDiv({ cls: "sv-phrase-note" });
       row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
@@ -594,7 +618,7 @@ export class PracticeModal extends Modal {
       if (checkBtn) checkBtn.disabled = !this.session.typed.trim();
     });
     input.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" && !disabled && this.session.typed.trim()) {
+      if (ev.key === "Enter" && !ev.isComposing && !disabled && this.session.typed.trim()) {
         ev.preventDefault();
         void this.submitDictation();
       }
@@ -658,11 +682,11 @@ export class PracticeModal extends Modal {
     }
 
     const meaning = card.createDiv({ cls: "sv-dict-meaning" });
-    if (d.native) meaning.createDiv({ cls: "sv-dict-native", text: d.native });
+    if (d.native) meaning.createDiv({ cls: "sv-dict-native", text: this.cleanBreakText(d.native) });
     if (d.english) {
       meaning.createDiv({
         cls: "sv-dict-english",
-        text: checked ? d.english : maskedText(d.english, entry),
+        text: this.cleanBreakText(checked ? d.english : maskedText(d.english, entry)),
       });
     }
     if (sent) {
@@ -725,7 +749,7 @@ export class PracticeModal extends Modal {
     });
 
     input.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" && !checked && this.session.typed.trim()) {
+      if (ev.key === "Enter" && !ev.isComposing && !checked && this.session.typed.trim()) {
         ev.preventDefault();
         void this.submitDictation();
       }
@@ -934,7 +958,7 @@ export class PracticeModal extends Modal {
         info.createDiv({ cls: "sv-missed-word", text: w });
         info.createDiv({
           cls: "sv-missed-meaning",
-          text: e.definition.native || e.definition.english,
+          text: this.cleanBreakText(e.definition.native || e.definition.english),
         });
       }
     }
@@ -947,7 +971,10 @@ export class PracticeModal extends Modal {
     nextRoundBtn.addEventListener("click", () => {
       SoundFX.playTap();
       const all = this.store.all();
-      const picked = pickForPractice(all, this.store.settings.roundSize);
+      const candidatePool = this.customPoolIds
+        ? all.filter((w) => this.customPoolIds!.has(w.id))
+        : all;
+      const picked = pickForPractice(candidatePool.length > 0 ? candidatePool : all, this.store.settings.roundSize);
       this.session = new PracticeSession(picked, all, this.session.mode);
       this.render();
       this.speakCurrent();

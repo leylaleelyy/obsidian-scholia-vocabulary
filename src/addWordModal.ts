@@ -21,6 +21,7 @@ export class AddWordModal extends Modal {
   private englishInput!: HTMLTextAreaElement;
   private sentenceInput!: HTMLTextAreaElement;
   private lookupBtn!: HTMLButtonElement;
+  private userEditedWord = false;
 
   constructor(
     app: App,
@@ -48,6 +49,9 @@ export class AddWordModal extends Modal {
     const form = contentEl.createDiv({ cls: "sv-add-form" });
 
     this.wordInput = this.addInput(form, t("add.word"), this.initial.word ?? "");
+    this.wordInput.addEventListener("input", () => {
+      this.userEditedWord = true;
+    });
 
     const row = form.createDiv({ cls: "sv-add-row" });
     this.posInput = this.addInput(row, t("add.pos"), "");
@@ -148,6 +152,8 @@ export class AddWordModal extends Modal {
     const word = this.wordInput.value.trim();
     if (!word) return;
 
+    const initialWord = this.initial.word?.trim() ?? "";
+    const surfaceWord = !this.userEditedWord && initialWord ? initialWord : word;
     const sentence = this.sentenceInput.value.trim();
     const source: WordSource | undefined =
       sentence || this.initial.articleId
@@ -156,13 +162,13 @@ export class AddWordModal extends Modal {
             title: this.initial.title ?? "",
             blockId: this.initial.blockId ?? "",
             sentence,
-            quote: this.initial.word ?? word,
+            quote: surfaceWord,
             offset: 0,
           }
         : undefined;
 
     await this.store.upsertWord(
-      this.initial.word?.trim() || word,
+      surfaceWord,
       {
         word,
         partOfSpeech: this.posInput.value.trim(),

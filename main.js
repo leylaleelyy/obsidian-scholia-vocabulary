@@ -811,6 +811,7 @@ var AddWordModal = class extends import_obsidian2.Modal {
     super(app);
     this.store = store;
     this.initial = initial;
+    this.userEditedWord = false;
   }
   onOpen() {
     const t = createTranslator(this.store.settings.lang);
@@ -826,6 +827,9 @@ var AddWordModal = class extends import_obsidian2.Modal {
     this.lookupBtn.addEventListener("click", () => void this.runLookup());
     const form = contentEl.createDiv({ cls: "sv-add-form" });
     this.wordInput = this.addInput(form, t("add.word"), this.initial.word ?? "");
+    this.wordInput.addEventListener("input", () => {
+      this.userEditedWord = true;
+    });
     const row = form.createDiv({ cls: "sv-add-row" });
     this.posInput = this.addInput(row, t("add.pos"), "");
     this.ipaInput = this.addInput(row, t("add.ipa"), "");
@@ -906,17 +910,19 @@ var AddWordModal = class extends import_obsidian2.Modal {
   async saveWord() {
     const word = this.wordInput.value.trim();
     if (!word) return;
+    const initialWord = this.initial.word?.trim() ?? "";
+    const surfaceWord = !this.userEditedWord && initialWord ? initialWord : word;
     const sentence = this.sentenceInput.value.trim();
     const source = sentence || this.initial.articleId ? {
       articleId: this.initial.articleId ?? "",
       title: this.initial.title ?? "",
       blockId: this.initial.blockId ?? "",
       sentence,
-      quote: this.initial.word ?? word,
+      quote: surfaceWord,
       offset: 0
     } : void 0;
     await this.store.upsertWord(
-      this.initial.word?.trim() || word,
+      surfaceWord,
       {
         word,
         partOfSpeech: this.posInput.value.trim(),
@@ -1001,6 +1007,13 @@ var SoundFXController = class {
       { freq: 783.99, start: 0.18, dur: 0.2, amp: 0.24 },
       { freq: 1046.5, start: 0.27, dur: 0.36, amp: 0.26 }
     ]);
+  }
+  dispose() {
+    if (this.ctx) {
+      void this.ctx.close().catch(() => {
+      });
+      this.ctx = null;
+    }
   }
 };
 var SpeechController = class {
@@ -1101,6 +1114,11 @@ var ARTICLE_QUESTIONS = [
   "What is the core argument, in three sentences?",
   "What evidence does the author lean on most?",
   "What would a sharp skeptic say?"
+];
+var ARTICLE_QUESTIONS_ZH = [
+  "\u7528\u4E09\u53E5\u8BDD\u6982\u62EC\u8FD9\u7BC7\u6587\u7AE0\u7684\u6838\u5FC3\u8BBA\u70B9\u662F\u4EC0\u4E48\uFF1F",
+  "\u4F5C\u8005\u6700\u4F9D\u8D56\u7684\u5173\u952E\u8BBA\u636E\u6709\u54EA\u4E9B\uFF1F",
+  "\u654F\u9510\u7684\u6000\u7591\u8005\u4F1A\u63D0\u51FA\u4EC0\u4E48\u53CD\u9A73\uFF1F"
 ];
 var isShortSelection = (quote) => quote.trim().split(/\s+/).filter(Boolean).length <= 4;
 function languageInstruction(lang) {
@@ -1751,6 +1769,7 @@ async function streamGlossChat(messages, config, opts) {
   return { text: "", model };
 }
 async function executeOpenAIStreamRound(url, headers, body, opts) {
+  let gotHttpResponse = false;
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -1758,8 +1777,10 @@ async function executeOpenAIStreamRound(url, headers, body, opts) {
       body: JSON.stringify({ ...body, stream_options: { include_usage: true } }),
       signal: opts.signal
     });
-    if (res.status === 400 && (body.tools || true)) {
+    gotHttpResponse = true;
+    if (res.status === 400) {
       const retryBody = { ...body };
+      delete retryBody.stream_options;
       delete retryBody.tools;
       delete retryBody.tool_choice;
       const retryRes = await fetch(url, {
@@ -1790,7 +1811,8 @@ async function executeOpenAIStreamRound(url, headers, body, opts) {
     }
     return parseOpenAISSE(res, opts);
   } catch (err) {
-    if (opts.signal?.aborted) throw err;
+    if (opts.signal?.aborted || gotHttpResponse) throw err;
+    opts.onReset?.();
     const fallbackBody = { ...body, stream: false };
     delete fallbackBody.stream_options;
     const res = await (0, import_obsidian3.requestUrl)({
@@ -1896,39 +1918,71 @@ async function parseOpenAISSE(res, opts) {
 }
 async function runNonOpenAIStreamOrFallback(messages, config, protocol, model, maxTokens, temperature, opts) {
   const textOf = (c) => typeof c === "string" ? c : c.filter((p) => p.type === "text").map((p) => p.text).join("\n");
+  const parseDataUrl = (u) => {
+    const m = /^data:([^;]+);base64,(.+)$/.exec(u);
+    return m ? { mime: m[1], data: m[2] } : null;
+  };
   const sys = messages.filter((m) => m.role === "system").map((m) => textOf(m.content)).join("\n\n");
   const convo = messages.filter((m) => m.role === "user" || m.role === "assistant");
   const lastUser = convo.map((m) => m.role === "user" ? textOf(m.content) : `Assistant: ${textOf(m.content)}`).join("\n\n");
-  const req = buildAIRequest(sys, lastUser, config, { maxTokens, temperature });
-  const imageUrls = [];
-  for (const m of convo) {
-    if (Array.isArray(m.content)) {
-      for (const p of m.content) {
-        if (p.type === "image_url" && p.image_url?.url) imageUrls.push(p.image_url.url);
-      }
-    }
-  }
-  if (imageUrls.length > 0 && req.body && typeof req.body === "object") {
-    const parseDataUrl = (u) => {
-      const m = /^data:([^;]+);base64,(.+)$/.exec(u);
-      return m ? { mime: m[1], data: m[2] } : null;
-    };
+  const req = buildAIRequest(sys, lastUser || " ", config, { maxTokens, temperature });
+  if (convo.length > 0 && req.body && typeof req.body === "object") {
     const b = req.body;
-    if (protocol === "anthropic" && Array.isArray(b.messages) && b.messages[0]) {
-      const msg0 = b.messages[0];
-      const parts = imageUrls.map(parseDataUrl).filter((x) => Boolean(x)).map((x) => ({ type: "image", source: { type: "base64", media_type: x.mime, data: x.data } }));
-      if (parts.length > 0) {
-        parts.push({ type: "text", text: String(msg0.content ?? "") });
-        msg0.content = parts;
-      }
-    } else if (protocol === "gemini" && Array.isArray(b.contents) && b.contents[0]) {
-      const c0 = b.contents[0];
-      if (Array.isArray(c0.parts)) {
-        for (const u of imageUrls) {
-          const d = parseDataUrl(u);
-          if (d) c0.parts.unshift({ inlineData: { mimeType: d.mime, data: d.data } });
+    if (protocol === "anthropic") {
+      const anthropicMsgs = [];
+      for (const m of convo) {
+        const role = m.role === "assistant" ? "assistant" : "user";
+        let content;
+        if (typeof m.content === "string") {
+          content = m.content;
+        } else {
+          const parts = [];
+          for (const p of m.content) {
+            if (p.type === "image_url" && p.image_url?.url) {
+              const d = parseDataUrl(p.image_url.url);
+              if (d) parts.push({ type: "image", source: { type: "base64", media_type: d.mime, data: d.data } });
+            } else if (p.type === "text" && p.text) {
+              parts.push({ type: "text", text: p.text });
+            }
+          }
+          content = parts.length > 0 ? parts : textOf(m.content);
+        }
+        const prev = anthropicMsgs[anthropicMsgs.length - 1];
+        if (prev && prev.role === role && typeof prev.content === "string" && typeof content === "string") {
+          prev.content = `${prev.content}
+
+${content}`;
+        } else {
+          anthropicMsgs.push({ role, content });
         }
       }
+      if (anthropicMsgs.length > 0) b.messages = anthropicMsgs;
+    } else if (protocol === "gemini") {
+      const geminiContents = [];
+      for (const m of convo) {
+        const role = m.role === "assistant" ? "model" : "user";
+        const parts = [];
+        if (typeof m.content === "string") {
+          if (m.content) parts.push({ text: m.content });
+        } else {
+          for (const p of m.content) {
+            if (p.type === "image_url" && p.image_url?.url) {
+              const d = parseDataUrl(p.image_url.url);
+              if (d) parts.push({ inlineData: { mimeType: d.mime, data: d.data } });
+            } else if (p.type === "text" && p.text) {
+              parts.push({ text: p.text });
+            }
+          }
+        }
+        if (parts.length === 0) continue;
+        const prev = geminiContents[geminiContents.length - 1];
+        if (prev && prev.role === role) {
+          prev.parts.push(...parts);
+        } else {
+          geminiContents.push({ role, parts });
+        }
+      }
+      if (geminiContents.length > 0) b.contents = geminiContents;
     }
   }
   const res = await (0, import_obsidian3.requestUrl)({
@@ -2038,7 +2092,7 @@ async function runLearnAnalysis(selection, context, level, language, config) {
   };
 }
 
-// src/glossController.ts
+// src/glossCard.ts
 var import_obsidian4 = require("obsidian");
 
 // src/glossModel.ts
@@ -2088,19 +2142,32 @@ function parseNoteParagraphs(raw) {
   return paras;
 }
 function findParaForLocation(paras, line, quote) {
-  if (typeof line === "number" && line > 0 && paras.length > 0) {
-    let matched = paras[0].n;
-    for (const p of paras) {
-      if (p.line <= line) matched = p.n;
+  if (paras.length === 0) return void 0;
+  let lineMatchedIdx = -1;
+  if (typeof line === "number" && line > 0) {
+    lineMatchedIdx = 0;
+    for (let i = 0; i < paras.length; i++) {
+      if (paras[i].line <= line) lineMatchedIdx = i;
       else break;
     }
-    return matched;
   }
   if (quote) {
     const stripMd = (s) => s.replace(/\[\[([^\]|]+\|)?([^\]]+)\]\]/g, "$2").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*_`~=#>]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
     const cleanQ = stripMd(quote);
-    const needles = [cleanQ.slice(0, 80), cleanQ.slice(0, 28)].filter((n) => n.length >= 4);
+    const needles = [cleanQ.slice(0, 80), cleanQ.slice(0, 28), cleanQ].filter((n) => n.length >= 2);
+    if (lineMatchedIdx >= 0) {
+      const lo = Math.max(0, lineMatchedIdx - 2);
+      const hi = Math.min(paras.length - 1, lineMatchedIdx + 2);
+      for (const needle of needles) {
+        for (let i = lo; i <= hi; i++) {
+          if (stripMd(paras[i].text).includes(needle)) {
+            return paras[i].n;
+          }
+        }
+      }
+    }
     for (const needle of needles) {
+      if (needle.length < 4 && lineMatchedIdx >= 0) continue;
       for (const p of paras) {
         if (stripMd(p.text).includes(needle)) {
           return p.n;
@@ -2108,7 +2175,7 @@ function findParaForLocation(paras, line, quote) {
       }
     }
   }
-  return void 0;
+  return lineMatchedIdx >= 0 ? paras[lineMatchedIdx].n : void 0;
 }
 function exportGlossNotesMarkdown(title, articlePath, glosses, annotations, brief) {
   const out = [`# ${title} \u2014 Scholia Notes`, ``, `Source: [[${articlePath.replace(/\.md$/i, "")}]]`, ``];
@@ -2170,468 +2237,7 @@ function exportGlossNotesMarkdown(title, articlePath, glosses, annotations, brie
   return out.join("\n").trim() + "\n";
 }
 
-// src/glossController.ts
-var GlossController = class {
-  constructor(app, store) {
-    this.app = app;
-    this.store = store;
-    this.controllers = /* @__PURE__ */ new Map();
-    this.activeId = null;
-    this.pendingScrollId = null;
-    this.briefLoading = /* @__PURE__ */ new Set();
-    this.uiListeners = /* @__PURE__ */ new Set();
-  }
-  onUpdate(fn) {
-    this.uiListeners.add(fn);
-    return () => this.uiListeners.delete(fn);
-  }
-  emit() {
-    for (const fn of this.uiListeners) fn();
-  }
-  getActiveId() {
-    return this.activeId;
-  }
-  setActiveId(id, scrollIntoView = false) {
-    this.activeId = id;
-    if (scrollIntoView && id) this.pendingScrollId = id;
-    this.emit();
-  }
-  consumePendingScrollId() {
-    const id = this.pendingScrollId;
-    this.pendingScrollId = null;
-    return id;
-  }
-  isBusy(glossId) {
-    return this.controllers.has(glossId);
-  }
-  isBriefLoading(articlePath) {
-    return this.briefLoading.has(articlePath);
-  }
-  stop(glossId) {
-    const ctrl = this.controllers.get(glossId);
-    if (ctrl) {
-      ctrl.abort();
-      this.controllers.delete(glossId);
-      this.emit();
-    }
-  }
-  async createAndRunGloss(input) {
-    const paras = await this.readNoteParagraphs(input.articlePath);
-    const fromPara = input.fromPara ?? findParaForLocation(paras, input.line, input.quote);
-    const now = Date.now();
-    const id = newId("g");
-    const existing = this.store.getGlosses(input.articlePath);
-    for (const g of existing) {
-      if (!g.collapsed) {
-        g.collapsed = true;
-        await this.store.upsertGloss(g, true);
-      }
-    }
-    const firstTurn = {
-      id: newId("t"),
-      role: "assistant",
-      text: "",
-      loading: true
-    };
-    const record = {
-      id,
-      articlePath: input.articlePath,
-      action: input.action,
-      ...input.quote ? { quote: input.quote } : {},
-      ...input.imageDataUrl ? { imageDataUrl: input.imageDataUrl } : {},
-      ...fromPara ? { fromPara } : {},
-      ...input.atPara ? { atPara: input.atPara } : {},
-      ...input.question ? { question: input.question } : {},
-      turns: [firstTurn],
-      collapsed: false,
-      createdAt: now,
-      updatedAt: now
-    };
-    this.activeId = id;
-    await this.store.upsertGloss(record);
-    void this.executeTurn(record, firstTurn, paras, {
-      web: input.web,
-      illustrate: input.illustrate
-    });
-    return record;
-  }
-  async followUp(record, question, opts) {
-    if (this.controllers.has(record.id)) return;
-    const paras = await this.readNoteParagraphs(record.articlePath);
-    const userTurn = { id: newId("t"), role: "user", text: question };
-    const assistantTurn = {
-      id: newId("t"),
-      role: "assistant",
-      text: "",
-      loading: true
-    };
-    const updated = {
-      ...record,
-      collapsed: false,
-      turns: [...record.turns, userTurn, assistantTurn],
-      updatedAt: Date.now()
-    };
-    this.activeId = updated.id;
-    await this.store.upsertGloss(updated);
-    await this.executeTurn(updated, assistantTurn, paras, opts);
-  }
-  async retry(record) {
-    if (this.controllers.has(record.id)) return;
-    const paras = await this.readNoteParagraphs(record.articlePath);
-    const turns = [...record.turns];
-    const lastIdx = turns.length - 1;
-    const target = {
-      id: newId("t"),
-      role: "assistant",
-      text: "",
-      loading: true
-    };
-    if (lastIdx >= 0 && turns[lastIdx].role === "assistant") {
-      turns[lastIdx] = target;
-    } else {
-      turns.push(target);
-    }
-    const updated = {
-      ...record,
-      definition: record.action === "define" ? void 0 : record.definition,
-      analysis: record.action === "simplify" ? void 0 : record.analysis,
-      turns,
-      updatedAt: Date.now()
-    };
-    await this.store.upsertGloss(updated);
-    await this.executeTurn(updated, target, paras);
-  }
-  async addIllustration(record) {
-    if (!isImageGenConfigured(this.store.settings)) {
-      new import_obsidian4.Notice(
-        this.store.settings.lang === "zh" ? "\u8BF7\u5148\u5728\u8BBE\u7F6E\u4E2D\u914D\u7F6E AI \u751F\u56FE API\u3002" : "Configure an Image Generation API in settings first."
-      );
-      return;
-    }
-    await this.followUp(
-      record,
-      this.store.settings.lang === "zh" ? "\u8BF7\u4E3A\u4E0A\u9762\u8FD9\u6BB5\u5185\u5BB9\u914D\u4E00\u5F20\u56FE\u89E3\u5E76\u8BF4\u660E\u3002" : "Illustrate this with a clear diagram and explain it.",
-      { illustrate: true }
-    );
-  }
-  async executeTurn(record, turn, paras, opts) {
-    const ctrl = new AbortController();
-    this.controllers.set(record.id, ctrl);
-    this.emit();
-    const s = this.store.settings;
-    const config = record.imageDataUrl ? this.store.getVisionAIConfig() : this.store.getAIConfig();
-    const isFirstTurn = record.turns.length === 1;
-    try {
-      if (isFirstTurn && record.quote && record.action === "define") {
-        const context = this.buildLocalContext(paras, record.fromPara, record.quote);
-        const def = await runLearnDefinition(
-          record.quote,
-          context,
-          s.wordWiseLevel,
-          s.glossLanguage,
-          config
-        );
-        if (ctrl.signal.aborted) return;
-        record.definition = def;
-        turn.loading = false;
-        turn.model = config.model;
-        record.updatedAt = Date.now();
-        await this.store.upsertGloss(record);
-        return;
-      }
-      if (isFirstTurn && record.quote && record.action === "simplify") {
-        const context = this.buildLocalContext(paras, record.fromPara, record.quote);
-        const analysis = await runLearnAnalysis(
-          record.quote,
-          context,
-          s.wordWiseLevel,
-          s.glossLanguage,
-          config
-        );
-        if (ctrl.signal.aborted) return;
-        record.analysis = analysis;
-        turn.loading = false;
-        turn.model = config.model;
-        record.updatedAt = Date.now();
-        await this.store.upsertGloss(record);
-        return;
-      }
-      const docTitle = this.titleOf(record.articlePath);
-      const doc = prepareDocPayload(docTitle, paras, record.fromPara ?? record.atPara);
-      const history = [];
-      for (const t of record.turns) {
-        if (t.id === turn.id) break;
-        if (t.role === "assistant" && t.text) history.push({ role: "assistant", content: t.text });
-        else if (t.role === "user" && t.text) history.push({ role: "user", content: t.text });
-      }
-      let webContext;
-      if ((record.action === "check" || opts?.web) && isWebSearchConfigured(s)) {
-        const query = [record.quote?.slice(0, 140), record.question].filter(Boolean).join(" ").trim();
-        if (query) {
-          turn.searching = query.slice(0, 60);
-          this.emit();
-          try {
-            const found = await runWebSearch(query, s);
-            if (found.sources.length > 0) {
-              turn.webSources = found.sources;
-              webContext = webBlock(found.sources, found.excerpts);
-            }
-          } catch {
-          } finally {
-            turn.searching = void 0;
-            this.emit();
-          }
-        }
-      }
-      const wantImage = isFirstTurn && record.action === "illustrate" || Boolean(opts?.illustrate);
-      const latestPromptText = isFirstTurn ? record.question ?? "" : [...record.turns].reverse().find((t) => t.role === "user")?.text ?? "";
-      const asksForVisual = /配图|画图|图解|画个|示意图|流程图|架构图|diagram|chart|illustrat|visual/i.test(
-        latestPromptText
-      );
-      const illustrateTool = !isImageGenConfigured(s) ? "off" : wantImage ? "force" : asksForVisual ? "auto" : "off";
-      const messages = buildGlossMessages(
-        doc,
-        {
-          action: record.action,
-          quote: record.quote,
-          from: record.fromPara,
-          to: record.toPara,
-          at: record.atPara,
-          question: record.question
-        },
-        history,
-        s.glossLength,
-        s.glossLanguage,
-        {
-          webContext,
-          enableWebTool: isWebSearchConfigured(s) && !webContext,
-          illustrateTool
-        }
-      );
-      if (record.imageDataUrl) {
-        const firstUser = messages.find((m) => m.role === "user");
-        if (firstUser && typeof firstUser.content === "string") {
-          firstUser.content = [
-            { type: "image_url", image_url: { url: record.imageDataUrl } },
-            { type: "text", text: firstUser.content }
-          ];
-        }
-      }
-      let lastFlush = 0;
-      const result = await streamGlossChat(messages, config, {
-        maxTokens: s.glossLength === "long" ? 1500 : 1e3,
-        temperature: 0.4,
-        signal: ctrl.signal,
-        settings: s,
-        enableWebTool: isWebSearchConfigured(s) && !webContext,
-        enableImageTool: illustrateTool !== "off",
-        onDelta: (chunk) => {
-          turn.text += chunk;
-          const now = Date.now();
-          if (now - lastFlush > 60) {
-            lastFlush = now;
-            this.emit();
-          }
-        },
-        onReset: () => {
-          turn.text = "";
-          this.emit();
-        },
-        onSearching: (q) => {
-          turn.searching = q;
-          this.emit();
-        },
-        onGeneratingImage: (p) => {
-          turn.searching = void 0;
-          turn.generatingImage = p;
-          this.emit();
-        },
-        onWebSources: (sources) => {
-          turn.webSources = sources;
-          this.emit();
-        },
-        onImage: (img) => {
-          turn.generatingImage = void 0;
-          turn.images = [...turn.images ?? [], img];
-          this.emit();
-        }
-      });
-      if (wantImage && (!turn.images || turn.images.length === 0) && isImageGenConfigured(s)) {
-        turn.generatingImage = record.quote || record.question || "illustration";
-        this.emit();
-        try {
-          const imgPrompt = `\u4FE1\u606F\u4E30\u5BCC\u3001\u7ED3\u6784\u5B8C\u6574\u7684\u591A\u6A21\u5757\u5206\u680F\u79D1\u666E\u5168\u666F\u56FE\u89E3\uFF08\u542B\u4E3B\u6807\u9898\u3001\u5206\u680F\u5C0F\u6807\u9898\u3001\u7CBE\u7EC6\u56FE\u8868\u4E0E\u5750\u6807\u8F74/\u56FE\u4F8B\u3001\u624B\u7ED8\u6DE1\u5F69\u6982\u5FF5\u63D2\u56FE\u3001\u6B65\u9AA4\u6D41\u7A0B\u7BAD\u5934\u53CA\u865A\u7EBF\u5F15\u5BFC\u6CE8\u91CA\uFF09\uFF0C\u6E05\u6670\u89E3\u91CA\u4EE5\u4E0B\u5185\u5BB9\u7684\u6838\u5FC3\u673A\u5236\u4E0E\u5173\u952E\u6570\u636E\uFF1A
-${(record.quote || record.question || result.text).slice(0, 500)}`;
-          const img = await runImageGeneration(imgPrompt, s);
-          turn.images = [img];
-        } catch {
-        } finally {
-          turn.generatingImage = void 0;
-        }
-      }
-      turn.loading = false;
-      turn.searching = void 0;
-      turn.generatingImage = void 0;
-      turn.model = result.model;
-      turn.truncated = result.truncated;
-      turn.tokens = result.tokens;
-      record.updatedAt = Date.now();
-      await this.store.upsertGloss(record);
-    } catch (err) {
-      if (ctrl.signal.aborted) {
-        turn.loading = false;
-        turn.searching = void 0;
-        turn.generatingImage = void 0;
-        await this.store.upsertGloss(record);
-      } else {
-        turn.loading = false;
-        turn.searching = void 0;
-        turn.generatingImage = void 0;
-        turn.error = err instanceof Error ? err.message : String(err);
-        await this.store.upsertGloss(record);
-      }
-    } finally {
-      this.controllers.delete(record.id);
-      this.emit();
-    }
-  }
-  async generateBrief(articlePath) {
-    if (this.briefLoading.has(articlePath)) return null;
-    this.briefLoading.add(articlePath);
-    this.emit();
-    try {
-      const paras = await this.readNoteParagraphs(articlePath);
-      if (paras.length === 0) return null;
-      const doc = prepareDocPayload(this.titleOf(articlePath), paras);
-      const brief = await runGlossBrief(doc, this.store.settings.glossLanguage, this.store.getAIConfig());
-      brief.articlePath = articlePath;
-      await this.store.setBrief(brief);
-      return brief;
-    } catch (err) {
-      new import_obsidian4.Notice(err instanceof Error ? err.message : String(err));
-      return null;
-    } finally {
-      this.briefLoading.delete(articlePath);
-      this.emit();
-    }
-  }
-  async addOrToggleAnnotation(articlePath, quote, color, line, note) {
-    const paras = await this.readNoteParagraphs(articlePath);
-    const para = findParaForLocation(paras, line, quote);
-    const now = Date.now();
-    const existing = this.store.getAnnotations(articlePath).find((a) => a.quote.trim() === quote.trim());
-    const ann = existing ? { ...existing, color, ...note !== void 0 ? { note } : {}, updatedAt: now } : {
-      id: newId("n"),
-      articlePath,
-      quote: quote.trim(),
-      para,
-      line,
-      color,
-      ...note ? { note } : {},
-      createdAt: now,
-      updatedAt: now
-    };
-    this.activeId = ann.id;
-    this.pendingScrollId = ann.id;
-    await this.store.upsertAnnotation(ann);
-    return ann;
-  }
-  async saveWordFromGloss(def, articlePath, quote) {
-    const title = this.titleOf(articlePath);
-    await this.store.upsertWord(
-      def.word,
-      def,
-      {
-        articleId: articlePath,
-        title,
-        blockId: "",
-        sentence: quote ?? "",
-        quote: def.word,
-        offset: 0
-      },
-      true
-    );
-    new import_obsidian4.Notice(
-      this.store.settings.lang === "zh" ? `\u5DF2\u5C06 \u201C${def.word}\u201D \u52A0\u5165\u751F\u8BCD\u672C` : `Saved \u201C${def.word}\u201D to vocabulary`
-    );
-  }
-  async readNoteParagraphs(articlePath) {
-    const file = this.app.vault.getAbstractFileByPath(articlePath);
-    if (!(file instanceof import_obsidian4.TFile)) return [];
-    const content = await this.app.vault.cachedRead(file);
-    return parseNoteParagraphs(content);
-  }
-  async jumpToParagraph(articlePath, paraNum, quote) {
-    const paras = await this.readNoteParagraphs(articlePath);
-    if (paras.length === 0) return;
-    const resolvedPara = (paraNum && paraNum > 0 ? paraNum : void 0) ?? findParaForLocation(paras, void 0, quote);
-    const target = (resolvedPara ? paras.find((p) => p.n === resolvedPara) : void 0) ?? paras[0];
-    if (!target) return;
-    const leaves = this.app.workspace.getLeavesOfType("markdown");
-    let mdView = null;
-    for (const leaf of leaves) {
-      if (leaf.view instanceof import_obsidian4.MarkdownView && leaf.view.file?.path === articlePath) {
-        mdView = leaf.view;
-        this.app.workspace.setActiveLeaf(leaf, { focus: false });
-        break;
-      }
-    }
-    if (!mdView) {
-      const file = this.app.vault.getAbstractFileByPath(articlePath);
-      if (file instanceof import_obsidian4.TFile) {
-        const leaf = this.app.workspace.getLeaf(false);
-        await leaf.openFile(file);
-        if (leaf.view instanceof import_obsidian4.MarkdownView) mdView = leaf.view;
-      }
-    }
-    if (!mdView) return;
-    const zeroLine = Math.max(0, target.line - 1);
-    if (mdView.getMode() === "source") {
-      mdView.editor.setCursor({ line: zeroLine, ch: 0 });
-      mdView.editor.scrollIntoView(
-        { from: { line: zeroLine, ch: 0 }, to: { line: zeroLine, ch: 0 } },
-        true
-      );
-    } else {
-      mdView.previewMode?.applyScroll(zeroLine);
-      const container = mdView.previewMode?.containerEl;
-      const needle = (quote || target.text).replace(/[#>*_`\[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 48).toLowerCase();
-      if (container && needle) {
-        const blocks = container.querySelectorAll(
-          ".markdown-preview-sizer p, .markdown-preview-sizer li, .markdown-preview-sizer blockquote, .markdown-preview-sizer h1, .markdown-preview-sizer h2, .markdown-preview-sizer h3, .markdown-preview-sizer h4"
-        );
-        const cleanBlock = (el) => {
-          const clone = el.cloneNode(true);
-          clone.querySelectorAll("rt").forEach((rt) => rt.remove());
-          return (clone.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-        };
-        const shortNeedle = needle.slice(0, 24);
-        const arr = Array.from(blocks);
-        const hitEl = arr.find((el) => cleanBlock(el).includes(needle)) ?? (shortNeedle.length >= 6 ? arr.find((el) => cleanBlock(el).includes(shortNeedle)) : void 0);
-        if (hitEl) {
-          hitEl.scrollIntoView({ behavior: "smooth", block: "center" });
-          hitEl.addClass("sv-jump-flash");
-          window.setTimeout(() => hitEl.removeClass("sv-jump-flash"), 1400);
-        }
-      }
-    }
-  }
-  buildLocalContext(paras, para, quote) {
-    if (paras.length === 0) return quote ?? "";
-    const idx = para ? Math.max(0, paras.findIndex((p) => p.n >= para)) : 0;
-    const slice = paras.slice(Math.max(0, idx - 2), idx + 4);
-    return slice.map((p) => p.text).join("\n\n");
-  }
-  titleOf(path) {
-    return (path.split("/").pop() ?? path).replace(/\.md$/i, "");
-  }
-};
-
-// src/glossView.ts
-var import_obsidian6 = require("obsidian");
-
 // src/glossCard.ts
-var import_obsidian5 = require("obsidian");
 function renderGlossMarkdown(container, text, opts) {
   container.empty();
   const blocks = text.split(/\n{2,}/);
@@ -2692,11 +2298,12 @@ function renderInline(parent, text, opts) {
     } else if (/^\[\d+\]$/.test(tok)) {
       const n = parseInt(tok.slice(1, -1), 10);
       const src = opts.webSources?.find((s) => s.n === n);
-      if (src) {
+      const safeHref = safeExternalUrl(src?.url);
+      if (src && safeHref) {
         parent.createEl("a", {
           cls: "cite cite-web",
           text: String(n),
-          attr: { href: src.url, target: "_blank", rel: "noopener noreferrer", title: src.title }
+          attr: { href: safeHref, target: "_blank", rel: "noopener noreferrer", title: src.title }
         });
       } else {
         parent.appendText(tok);
@@ -2706,6 +2313,18 @@ function renderInline(parent, text, opts) {
   }
   if (last < text.length) {
     parent.appendText(text.slice(last));
+  }
+}
+function safeExternalUrl(raw) {
+  const u = (raw ?? "").trim();
+  return /^https?:\/\//i.test(u) ? u : "";
+}
+var activeLightboxCleanup = null;
+function closeImageLightbox() {
+  if (activeLightboxCleanup) {
+    const fn = activeLightboxCleanup;
+    activeLightboxCleanup = null;
+    fn();
   }
 }
 function extractGist(text) {
@@ -2754,7 +2373,7 @@ function renderGlossCard(parent, record, store, cb) {
     const thumbUrl = record.imageDataUrl || firstAssistant?.images?.[0]?.dataUrl;
     if (thumbUrl) {
       const ic = meta.createSpan({ cls: "sv-g-img-badge" });
-      (0, import_obsidian5.setIcon)(ic, "image");
+      (0, import_obsidian4.setIcon)(ic, "image");
     }
     if (followUpCount > 0) {
       meta.createSpan({ cls: "sv-g-follow-badge", text: `+${followUpCount}` });
@@ -2818,7 +2437,7 @@ function renderGlossCard(parent, record, store, cb) {
     cls: "sv-g-icon-btn",
     attr: { type: "button", title: zh ? "\u6536\u8D77 (Esc)" : "Collapse (Esc)" }
   });
-  (0, import_obsidian5.setIcon)(collapseBtn, "minimize-2");
+  (0, import_obsidian4.setIcon)(collapseBtn, "minimize-2");
   collapseBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     cb.onCollapse();
@@ -2862,7 +2481,7 @@ function renderGlossCard(parent, record, store, cb) {
     if (turn.role === "user") {
       const u = body.createDiv({ cls: "sv-g-followup-q" });
       const ic = u.createSpan({ cls: "sv-g-followup-ic" });
-      (0, import_obsidian5.setIcon)(ic, "corner-down-right");
+      (0, import_obsidian4.setIcon)(ic, "corner-down-right");
       u.createSpan({ text: turn.text });
       return;
     }
@@ -2902,7 +2521,7 @@ function renderGlossCard(parent, record, store, cb) {
       cls: "sv-g-icon-btn is-danger",
       attr: { type: "button", title: zh ? "\u505C\u6B62\u751F\u6210" : "Stop" }
     });
-    (0, import_obsidian5.setIcon)(stopBtn, "square");
+    (0, import_obsidian4.setIcon)(stopBtn, "square");
     stopBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       cb.onStop();
@@ -2913,7 +2532,7 @@ function renderGlossCard(parent, record, store, cb) {
         cls: "sv-g-icon-btn",
         attr: { type: "button", title: zh ? "\u751F\u6210\u914D\u56FE\u89E3\u91CA" : "Illustrate" }
       });
-      (0, import_obsidian5.setIcon)(imgBtn, "image");
+      (0, import_obsidian4.setIcon)(imgBtn, "image");
       imgBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         cb.onIllustrate();
@@ -2923,7 +2542,7 @@ function renderGlossCard(parent, record, store, cb) {
       cls: "sv-g-icon-btn",
       attr: { type: "button", title: zh ? "\u91CD\u65B0\u751F\u6210" : "Retry" }
     });
-    (0, import_obsidian5.setIcon)(retryBtn, "rotate-ccw");
+    (0, import_obsidian4.setIcon)(retryBtn, "rotate-ccw");
     retryBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       cb.onRetry();
@@ -2932,16 +2551,16 @@ function renderGlossCard(parent, record, store, cb) {
       cls: "sv-g-icon-btn",
       attr: { type: "button", title: zh ? "\u590D\u5236\u56DE\u7B54" : "Copy answer" }
     });
-    (0, import_obsidian5.setIcon)(copyBtn, "copy");
+    (0, import_obsidian4.setIcon)(copyBtn, "copy");
     copyBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
       const txt = record.definition ? `${record.definition.word}: ${record.definition.native || record.definition.english}` : record.analysis ? `${record.analysis.simplified}
 ${record.analysis.translation}` : record.turns.filter((t) => t.role === "assistant" && t.text).map((t) => t.text).join("\n\n");
       if (txt) {
         await navigator.clipboard.writeText(txt);
-        (0, import_obsidian5.setIcon)(copyBtn, "check");
-        new import_obsidian5.Notice(zh ? "\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F" : "Copied to clipboard");
-        setTimeout(() => (0, import_obsidian5.setIcon)(copyBtn, "copy"), 1500);
+        (0, import_obsidian4.setIcon)(copyBtn, "check");
+        new import_obsidian4.Notice(zh ? "\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F" : "Copied to clipboard");
+        setTimeout(() => (0, import_obsidian4.setIcon)(copyBtn, "copy"), 1500);
       }
     });
   }
@@ -2949,7 +2568,7 @@ ${record.analysis.translation}` : record.turns.filter((t) => t.role === "assista
     cls: "sv-g-icon-btn",
     attr: { type: "button", title: zh ? "\u5220\u9664\u5361\u7247" : "Delete" }
   });
-  (0, import_obsidian5.setIcon)(delBtn, "trash-2");
+  (0, import_obsidian4.setIcon)(delBtn, "trash-2");
   delBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     cb.onDelete();
@@ -2974,7 +2593,7 @@ ${record.analysis.translation}` : record.turns.filter((t) => t.role === "assista
       cls: "sv-gm-tool-toggle",
       attr: { type: "button", title: zh ? "\u672C\u6B21\u8FFD\u95EE\u9644\u5E26\u914D\u56FE" : "Illustrate this follow-up" }
     });
-    (0, import_obsidian5.setIcon)(imgToggle, "image");
+    (0, import_obsidian4.setIcon)(imgToggle, "image");
     imgToggle.addEventListener("click", (e) => {
       e.stopPropagation();
       followUpIllustrate = !followUpIllustrate;
@@ -2985,7 +2604,7 @@ ${record.analysis.translation}` : record.turns.filter((t) => t.role === "assista
     cls: "sv-g-followup-submit",
     attr: { type: "submit", title: zh ? "\u53D1\u9001" : "Send" }
   });
-  (0, import_obsidian5.setIcon)(submitBtn, "arrow-up");
+  (0, import_obsidian4.setIcon)(submitBtn, "arrow-up");
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const q = input.value.trim();
@@ -3037,7 +2656,7 @@ function renderTurnBody(parent, turn, zh, onJumpPara) {
         cls: "sv-g-image-btn",
         attr: { type: "button", title: zh ? "\u590D\u5236\u56FE\u7247" : "Copy image" }
       });
-      (0, import_obsidian5.setIcon)(copyBtn.createSpan({ cls: "sv-g-image-btn-ico" }), "copy");
+      (0, import_obsidian4.setIcon)(copyBtn.createSpan({ cls: "sv-g-image-btn-ico" }), "copy");
       copyBtn.createSpan({ text: zh ? "\u590D\u5236" : "Copy" });
       copyBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -3047,7 +2666,7 @@ function renderTurnBody(parent, turn, zh, onJumpPara) {
         cls: "sv-g-image-btn",
         attr: { type: "button", title: zh ? "\u4FDD\u5B58\u56FE\u7247" : "Save image" }
       });
-      (0, import_obsidian5.setIcon)(saveBtn.createSpan({ cls: "sv-g-image-btn-ico" }), "download");
+      (0, import_obsidian4.setIcon)(saveBtn.createSpan({ cls: "sv-g-image-btn-ico" }), "download");
       saveBtn.createSpan({ text: zh ? "\u4FDD\u5B58" : "Save" });
       saveBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -3080,10 +2699,16 @@ function renderTurnBody(parent, turn, zh, onJumpPara) {
     const ol = wrap.createEl("ol", { cls: "sources sv-g-sources" });
     for (const s of turn.webSources) {
       const li = ol.createEl("li");
-      li.createEl("a", {
-        text: `[${s.n}] ${s.title} (${s.site})`,
-        attr: { href: s.url, target: "_blank", rel: "noopener noreferrer" }
-      });
+      const safeHref = safeExternalUrl(s.url);
+      const label = `[${s.n}] ${s.title} (${s.site})`;
+      if (safeHref) {
+        li.createEl("a", {
+          text: label,
+          attr: { href: safeHref, target: "_blank", rel: "noopener noreferrer" }
+        });
+      } else {
+        li.createSpan({ text: label });
+      }
     }
   }
 }
@@ -3100,7 +2725,7 @@ function renderInlineWordCard(parent, def, quote, store, cb) {
     cls: "sv-g-icon-btn",
     attr: { type: "button", title: zh ? "\u6717\u8BFB" : "Pronounce" }
   });
-  (0, import_obsidian5.setIcon)(speakBtn, "volume-2");
+  (0, import_obsidian4.setIcon)(speakBtn, "volume-2");
   speakBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     Speech.say(def.word, store.settings.accent);
@@ -3235,13 +2860,27 @@ function renderNoteCard(parent, ann, store, cb) {
       cb.onChangeColor(c);
     });
   }
+  let deleted = false;
+  let blurTimer = null;
   const del = right.createEl("button", {
     cls: "sv-g-icon-btn",
     attr: { type: "button", title: zh ? "\u5220\u9664" : "Delete" }
   });
-  (0, import_obsidian5.setIcon)(del, "trash-2");
+  (0, import_obsidian4.setIcon)(del, "trash-2");
+  del.addEventListener("pointerdown", () => {
+    deleted = true;
+    if (blurTimer !== null) {
+      window.clearTimeout(blurTimer);
+      blurTimer = null;
+    }
+  });
   del.addEventListener("click", (e) => {
     e.stopPropagation();
+    deleted = true;
+    if (blurTimer !== null) {
+      window.clearTimeout(blurTimer);
+      blurTimer = null;
+    }
     cb.onDelete();
   });
   card.createDiv({ cls: `sv-g-quote sv-note-quote-${ann.color}`, text: ann.quote });
@@ -3256,9 +2895,13 @@ function renderNoteCard(parent, ann, store, cb) {
   ta.addEventListener("pointerdown", (e) => e.stopPropagation());
   ta.addEventListener("click", (e) => e.stopPropagation());
   ta.addEventListener("blur", () => {
+    if (deleted) return;
     const next = ta.value.trim();
     if (next !== (ann.note ?? "").trim()) {
-      window.setTimeout(() => cb.onUpdateNote(next), 120);
+      blurTimer = window.setTimeout(() => {
+        blurTimer = null;
+        if (!deleted) cb.onUpdateNote(next);
+      }, 120);
     }
   });
   card.addEventListener("click", (e) => {
@@ -3302,9 +2945,9 @@ async function copyImageToClipboard(dataUrl, zh) {
     }
     const pngBlob = await imageToPngBlob(dataUrl);
     await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
-    new import_obsidian5.Notice(zh ? "\u56FE\u7247\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F" : "Image copied to clipboard");
+    new import_obsidian4.Notice(zh ? "\u56FE\u7247\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F" : "Image copied to clipboard");
   } catch {
-    new import_obsidian5.Notice(
+    new import_obsidian4.Notice(
       zh ? "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u76F4\u63A5\u590D\u5236\u56FE\u7247\uFF0C\u8BF7\u70B9\u51FB\u300C\u4FDD\u5B58\u300D" : "Copy not supported here; use Save instead"
     );
   }
@@ -3329,13 +2972,14 @@ async function saveImageFile(dataUrl, zh) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-    new import_obsidian5.Notice(zh ? `\u5DF2\u4FDD\u5B58 ${filename}` : `Saved ${filename}`);
+    new import_obsidian4.Notice(zh ? `\u5DF2\u4FDD\u5B58 ${filename}` : `Saved ${filename}`);
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") return;
-    new import_obsidian5.Notice(zh ? "\u4FDD\u5B58\u56FE\u7247\u5931\u8D25" : "Failed to save image");
+    new import_obsidian4.Notice(zh ? "\u4FDD\u5B58\u56FE\u7247\u5931\u8D25" : "Failed to save image");
   }
 }
 function openImageLightbox(src, alt, zh) {
+  closeImageLightbox();
   const existing = document.querySelector(".sv-g-lightbox");
   if (existing) existing.remove();
   const overlay = document.createElement("div");
@@ -3347,7 +2991,7 @@ function openImageLightbox(src, alt, zh) {
   const copyBtn = document.createElement("button");
   copyBtn.className = "sv-g-lightbox-action";
   copyBtn.type = "button";
-  (0, import_obsidian5.setIcon)(copyBtn, "copy");
+  (0, import_obsidian4.setIcon)(copyBtn, "copy");
   copyBtn.createSpan({ text: zh ? "\u590D\u5236" : "Copy" });
   copyBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -3356,7 +3000,7 @@ function openImageLightbox(src, alt, zh) {
   const saveBtn = document.createElement("button");
   saveBtn.className = "sv-g-lightbox-action";
   saveBtn.type = "button";
-  (0, import_obsidian5.setIcon)(saveBtn, "download");
+  (0, import_obsidian4.setIcon)(saveBtn, "download");
   saveBtn.createSpan({ text: zh ? "\u4FDD\u5B58" : "Save" });
   saveBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -3388,7 +3032,9 @@ function openImageLightbox(src, alt, zh) {
   const close = () => {
     window.removeEventListener("keydown", onKey);
     overlay.remove();
+    if (activeLightboxCleanup === close) activeLightboxCleanup = null;
   };
+  activeLightboxCleanup = close;
   const onKey = (e) => {
     if (e.key === "Escape") {
       e.preventDefault();
@@ -3404,7 +3050,483 @@ function openImageLightbox(src, alt, zh) {
   document.body.appendChild(overlay);
 }
 
+// src/glossController.ts
+var import_obsidian5 = require("obsidian");
+var GlossController = class {
+  constructor(app, store) {
+    this.app = app;
+    this.store = store;
+    this.controllers = /* @__PURE__ */ new Map();
+    this.activeId = null;
+    this.pendingScrollId = null;
+    this.briefLoading = /* @__PURE__ */ new Set();
+    this.uiListeners = /* @__PURE__ */ new Set();
+  }
+  onUpdate(fn) {
+    this.uiListeners.add(fn);
+    return () => this.uiListeners.delete(fn);
+  }
+  emit() {
+    for (const fn of this.uiListeners) fn();
+  }
+  getActiveId() {
+    return this.activeId;
+  }
+  setActiveId(id, scrollIntoView = false) {
+    this.activeId = id;
+    if (scrollIntoView && id) this.pendingScrollId = id;
+    this.emit();
+  }
+  consumePendingScrollId() {
+    const id = this.pendingScrollId;
+    this.pendingScrollId = null;
+    return id;
+  }
+  isBusy(glossId) {
+    return this.controllers.has(glossId);
+  }
+  isBriefLoading(articlePath) {
+    return this.briefLoading.has(articlePath);
+  }
+  stop(glossId) {
+    const ctrl = this.controllers.get(glossId);
+    if (ctrl) {
+      ctrl.abort();
+      this.controllers.delete(glossId);
+      this.emit();
+    }
+  }
+  async createAndRunGloss(input) {
+    const paras = await this.readNoteParagraphs(input.articlePath);
+    const fromPara = input.fromPara ?? findParaForLocation(paras, input.line, input.quote);
+    const now = Date.now();
+    const id = newId("g");
+    const existing = this.store.getGlosses(input.articlePath);
+    for (const g of existing) {
+      if (!g.collapsed) {
+        g.collapsed = true;
+        await this.store.upsertGloss(g, true);
+      }
+    }
+    const firstTurn = {
+      id: newId("t"),
+      role: "assistant",
+      text: "",
+      loading: true
+    };
+    const record = {
+      id,
+      articlePath: input.articlePath,
+      action: input.action,
+      ...input.quote ? { quote: input.quote } : {},
+      ...input.imageDataUrl ? { imageDataUrl: input.imageDataUrl } : {},
+      ...fromPara ? { fromPara } : {},
+      ...input.atPara ? { atPara: input.atPara } : {},
+      ...input.question ? { question: input.question } : {},
+      turns: [firstTurn],
+      collapsed: false,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.activeId = id;
+    await this.store.upsertGloss(record);
+    void this.executeTurn(record, firstTurn, paras, {
+      web: input.web,
+      illustrate: input.illustrate
+    });
+    return record;
+  }
+  async followUp(record, question, opts) {
+    if (this.controllers.has(record.id)) return;
+    const paras = await this.readNoteParagraphs(record.articlePath);
+    const userTurn = { id: newId("t"), role: "user", text: question };
+    const assistantTurn = {
+      id: newId("t"),
+      role: "assistant",
+      text: "",
+      loading: true
+    };
+    const updated = {
+      ...record,
+      collapsed: false,
+      turns: [...record.turns, userTurn, assistantTurn],
+      updatedAt: Date.now()
+    };
+    this.activeId = updated.id;
+    await this.store.upsertGloss(updated);
+    await this.executeTurn(updated, assistantTurn, paras, opts);
+  }
+  async retry(record) {
+    if (this.controllers.has(record.id)) return;
+    const paras = await this.readNoteParagraphs(record.articlePath);
+    const turns = [...record.turns];
+    const lastIdx = turns.length - 1;
+    const target = {
+      id: newId("t"),
+      role: "assistant",
+      text: "",
+      loading: true
+    };
+    if (lastIdx >= 0 && turns[lastIdx].role === "assistant") {
+      turns[lastIdx] = target;
+    } else {
+      turns.push(target);
+    }
+    const updated = {
+      ...record,
+      definition: record.action === "define" ? void 0 : record.definition,
+      analysis: record.action === "simplify" ? void 0 : record.analysis,
+      turns,
+      updatedAt: Date.now()
+    };
+    await this.store.upsertGloss(updated);
+    await this.executeTurn(updated, target, paras);
+  }
+  async addIllustration(record) {
+    if (!isImageGenConfigured(this.store.settings)) {
+      new import_obsidian5.Notice(
+        this.store.settings.lang === "zh" ? "\u8BF7\u5148\u5728\u8BBE\u7F6E\u4E2D\u914D\u7F6E AI \u751F\u56FE API\u3002" : "Configure an Image Generation API in settings first."
+      );
+      return;
+    }
+    await this.followUp(
+      record,
+      this.store.settings.lang === "zh" ? "\u8BF7\u4E3A\u4E0A\u9762\u8FD9\u6BB5\u5185\u5BB9\u914D\u4E00\u5F20\u56FE\u89E3\u5E76\u8BF4\u660E\u3002" : "Illustrate this with a clear diagram and explain it.",
+      { illustrate: true }
+    );
+  }
+  async executeTurn(record, turn, paras, opts) {
+    const ctrl = new AbortController();
+    this.controllers.set(record.id, ctrl);
+    this.emit();
+    const s = this.store.settings;
+    const config = record.imageDataUrl ? this.store.getVisionAIConfig() : this.store.getAIConfig();
+    const isFirstTurn = record.turns.length === 1;
+    try {
+      if (isFirstTurn && record.quote && record.action === "define") {
+        const context = this.buildLocalContext(paras, record.fromPara, record.quote);
+        const def = await runLearnDefinition(
+          record.quote,
+          context,
+          s.wordWiseLevel,
+          s.glossLanguage,
+          config
+        );
+        if (ctrl.signal.aborted) return;
+        record.definition = def;
+        turn.loading = false;
+        turn.model = config.model;
+        record.updatedAt = Date.now();
+        await this.store.upsertGloss(record);
+        return;
+      }
+      if (isFirstTurn && record.quote && record.action === "simplify") {
+        const context = this.buildLocalContext(paras, record.fromPara, record.quote);
+        const analysis = await runLearnAnalysis(
+          record.quote,
+          context,
+          s.wordWiseLevel,
+          s.glossLanguage,
+          config
+        );
+        if (ctrl.signal.aborted) return;
+        record.analysis = analysis;
+        turn.loading = false;
+        turn.model = config.model;
+        record.updatedAt = Date.now();
+        await this.store.upsertGloss(record);
+        return;
+      }
+      const docTitle = this.titleOf(record.articlePath);
+      const doc = prepareDocPayload(docTitle, paras, record.fromPara ?? record.atPara);
+      const history = [];
+      for (const t of record.turns) {
+        if (t.id === turn.id) break;
+        if (t.role === "assistant" && t.text) history.push({ role: "assistant", content: t.text });
+        else if (t.role === "user" && t.text) history.push({ role: "user", content: t.text });
+      }
+      let webContext;
+      if ((record.action === "check" || opts?.web) && isWebSearchConfigured(s)) {
+        const query = [record.quote?.slice(0, 140), record.question].filter(Boolean).join(" ").trim();
+        if (query) {
+          turn.searching = query.slice(0, 60);
+          this.emit();
+          try {
+            const found = await runWebSearch(query, s);
+            if (ctrl.signal.aborted) return;
+            if (found.sources.length > 0) {
+              turn.webSources = found.sources;
+              webContext = webBlock(found.sources, found.excerpts);
+            }
+          } catch {
+          } finally {
+            turn.searching = void 0;
+            this.emit();
+          }
+        }
+      }
+      if (ctrl.signal.aborted) return;
+      const wantImage = isFirstTurn && record.action === "illustrate" || Boolean(opts?.illustrate);
+      const latestPromptText = isFirstTurn ? record.question ?? "" : [...record.turns].reverse().find((t) => t.role === "user")?.text ?? "";
+      const asksForVisual = /配图|画图|图解|画个|示意图|流程图|架构图|diagram|chart|illustrat|visual/i.test(
+        latestPromptText
+      );
+      const illustrateTool = !isImageGenConfigured(s) ? "off" : wantImage ? "force" : asksForVisual ? "auto" : "off";
+      const messages = buildGlossMessages(
+        doc,
+        {
+          action: record.action,
+          quote: record.quote,
+          from: record.fromPara,
+          to: record.toPara,
+          at: record.atPara,
+          question: record.question
+        },
+        history,
+        s.glossLength,
+        s.glossLanguage,
+        {
+          webContext,
+          enableWebTool: isWebSearchConfigured(s) && !webContext,
+          illustrateTool
+        }
+      );
+      if (record.imageDataUrl) {
+        const firstUser = messages.find((m) => m.role === "user");
+        if (firstUser && typeof firstUser.content === "string") {
+          firstUser.content = [
+            { type: "image_url", image_url: { url: record.imageDataUrl } },
+            { type: "text", text: firstUser.content }
+          ];
+        }
+      }
+      let lastFlush = 0;
+      const result = await streamGlossChat(messages, config, {
+        maxTokens: s.glossLength === "long" ? 1500 : 1e3,
+        temperature: 0.4,
+        signal: ctrl.signal,
+        settings: s,
+        enableWebTool: isWebSearchConfigured(s) && !webContext,
+        enableImageTool: illustrateTool !== "off",
+        onDelta: (chunk) => {
+          turn.text += chunk;
+          const now = Date.now();
+          if (now - lastFlush > 60) {
+            lastFlush = now;
+            this.emit();
+          }
+        },
+        onReset: () => {
+          turn.text = "";
+          this.emit();
+        },
+        onSearching: (q) => {
+          turn.searching = q;
+          this.emit();
+        },
+        onGeneratingImage: (p) => {
+          turn.searching = void 0;
+          turn.generatingImage = p;
+          this.emit();
+        },
+        onWebSources: (sources) => {
+          turn.webSources = sources;
+          this.emit();
+        },
+        onImage: (img) => {
+          turn.generatingImage = void 0;
+          turn.images = [...turn.images ?? [], img];
+          this.emit();
+        }
+      });
+      if (ctrl.signal.aborted) return;
+      if (wantImage && (!turn.images || turn.images.length === 0) && isImageGenConfigured(s)) {
+        turn.generatingImage = record.quote || record.question || "illustration";
+        this.emit();
+        try {
+          const imgPrompt = `\u4FE1\u606F\u4E30\u5BCC\u3001\u7ED3\u6784\u5B8C\u6574\u7684\u591A\u6A21\u5757\u5206\u680F\u79D1\u666E\u5168\u666F\u56FE\u89E3\uFF08\u542B\u4E3B\u6807\u9898\u3001\u5206\u680F\u5C0F\u6807\u9898\u3001\u7CBE\u7EC6\u56FE\u8868\u4E0E\u5750\u6807\u8F74/\u56FE\u4F8B\u3001\u624B\u7ED8\u6DE1\u5F69\u6982\u5FF5\u63D2\u56FE\u3001\u6B65\u9AA4\u6D41\u7A0B\u7BAD\u5934\u53CA\u865A\u7EBF\u5F15\u5BFC\u6CE8\u91CA\uFF09\uFF0C\u6E05\u6670\u89E3\u91CA\u4EE5\u4E0B\u5185\u5BB9\u7684\u6838\u5FC3\u673A\u5236\u4E0E\u5173\u952E\u6570\u636E\uFF1A
+${(record.quote || record.question || result.text).slice(0, 500)}`;
+          const img = await runImageGeneration(imgPrompt, s);
+          if (ctrl.signal.aborted) return;
+          turn.images = [img];
+        } catch {
+        } finally {
+          turn.generatingImage = void 0;
+        }
+      }
+      if (ctrl.signal.aborted) return;
+      turn.loading = false;
+      turn.searching = void 0;
+      turn.generatingImage = void 0;
+      turn.model = result.model;
+      turn.truncated = result.truncated;
+      turn.tokens = result.tokens;
+      record.updatedAt = Date.now();
+      await this.store.upsertGloss(record);
+    } catch (err) {
+      if (ctrl.signal.aborted) {
+        if (this.controllers.get(record.id) === ctrl) {
+          turn.loading = false;
+          turn.searching = void 0;
+          turn.generatingImage = void 0;
+          await this.store.upsertGloss(record);
+        }
+      } else {
+        turn.loading = false;
+        turn.searching = void 0;
+        turn.generatingImage = void 0;
+        turn.error = err instanceof Error ? err.message : String(err);
+        await this.store.upsertGloss(record);
+      }
+    } finally {
+      if (this.controllers.get(record.id) === ctrl) {
+        this.controllers.delete(record.id);
+      }
+      this.emit();
+    }
+  }
+  async generateBrief(articlePath) {
+    if (this.briefLoading.has(articlePath)) return null;
+    this.briefLoading.add(articlePath);
+    this.emit();
+    try {
+      const paras = await this.readNoteParagraphs(articlePath);
+      if (paras.length === 0) return null;
+      const doc = prepareDocPayload(this.titleOf(articlePath), paras);
+      const brief = await runGlossBrief(doc, this.store.settings.glossLanguage, this.store.getAIConfig());
+      brief.articlePath = articlePath;
+      await this.store.setBrief(brief);
+      return brief;
+    } catch (err) {
+      new import_obsidian5.Notice(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      this.briefLoading.delete(articlePath);
+      this.emit();
+    }
+  }
+  async addOrToggleAnnotation(articlePath, quote, color, line, note) {
+    const paras = await this.readNoteParagraphs(articlePath);
+    const para = findParaForLocation(paras, line, quote);
+    const now = Date.now();
+    const existing = this.store.getAnnotations(articlePath).find((a) => a.quote.trim() === quote.trim());
+    if (existing && note === void 0 && existing.color === color && !existing.note?.trim()) {
+      if (this.activeId === existing.id) this.activeId = null;
+      await this.store.deleteAnnotation(articlePath, existing.id);
+      return null;
+    }
+    const ann = existing ? { ...existing, color, ...note !== void 0 ? { note } : {}, ...para ? { para } : {}, updatedAt: now } : {
+      id: newId("n"),
+      articlePath,
+      quote: quote.trim(),
+      para,
+      line,
+      color,
+      ...note ? { note } : {},
+      createdAt: now,
+      updatedAt: now
+    };
+    this.activeId = ann.id;
+    this.pendingScrollId = ann.id;
+    await this.store.upsertAnnotation(ann);
+    return ann;
+  }
+  async saveWordFromGloss(def, articlePath, quote) {
+    const title = this.titleOf(articlePath);
+    await this.store.upsertWord(
+      def.word,
+      def,
+      {
+        articleId: articlePath,
+        title,
+        blockId: "",
+        sentence: quote ?? "",
+        quote: def.word,
+        offset: 0
+      },
+      true
+    );
+    new import_obsidian5.Notice(
+      this.store.settings.lang === "zh" ? `\u5DF2\u5C06 \u201C${def.word}\u201D \u52A0\u5165\u751F\u8BCD\u672C` : `Saved \u201C${def.word}\u201D to vocabulary`
+    );
+  }
+  async readNoteParagraphs(articlePath) {
+    const file = this.app.vault.getAbstractFileByPath(articlePath);
+    if (!(file instanceof import_obsidian5.TFile)) return [];
+    const content = await this.app.vault.cachedRead(file);
+    return parseNoteParagraphs(content);
+  }
+  async jumpToParagraph(articlePath, paraNum, quote) {
+    const paras = await this.readNoteParagraphs(articlePath);
+    if (paras.length === 0) return;
+    const quotePara = quote ? findParaForLocation(paras, void 0, quote) : void 0;
+    const resolvedPara = quotePara ?? (paraNum && paraNum > 0 ? paraNum : void 0);
+    const target = (resolvedPara ? paras.find((p) => p.n === resolvedPara) : void 0) ?? paras[0];
+    if (!target) return;
+    const leaves = this.app.workspace.getLeavesOfType("markdown");
+    let mdView = null;
+    for (const leaf of leaves) {
+      if (leaf.view instanceof import_obsidian5.MarkdownView && leaf.view.file?.path === articlePath) {
+        mdView = leaf.view;
+        this.app.workspace.setActiveLeaf(leaf, { focus: false });
+        break;
+      }
+    }
+    if (!mdView) {
+      const file = this.app.vault.getAbstractFileByPath(articlePath);
+      if (file instanceof import_obsidian5.TFile) {
+        const leaf = this.app.workspace.getLeaf(false);
+        await leaf.openFile(file);
+        if (leaf.view instanceof import_obsidian5.MarkdownView) mdView = leaf.view;
+      }
+    }
+    if (!mdView) return;
+    const zeroLine = Math.max(0, target.line - 1);
+    if (mdView.getMode() === "source") {
+      mdView.editor.setCursor({ line: zeroLine, ch: 0 });
+      mdView.editor.scrollIntoView(
+        { from: { line: zeroLine, ch: 0 }, to: { line: zeroLine, ch: 0 } },
+        true
+      );
+    } else {
+      mdView.previewMode?.applyScroll(zeroLine);
+      const container = mdView.previewMode?.containerEl;
+      const needle = (quote || target.text).replace(/[#>*_`\[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 48).toLowerCase();
+      if (container && needle) {
+        window.setTimeout(() => {
+          const blocks = container.querySelectorAll(
+            ".markdown-preview-sizer p, .markdown-preview-sizer li, .markdown-preview-sizer blockquote, .markdown-preview-sizer h1, .markdown-preview-sizer h2, .markdown-preview-sizer h3, .markdown-preview-sizer h4"
+          );
+          const cleanBlock = (el) => {
+            const clone = el.cloneNode(true);
+            clone.querySelectorAll("rt").forEach((rt) => rt.remove());
+            return (clone.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+          };
+          const shortNeedle = needle.slice(0, 24);
+          const arr = Array.from(blocks);
+          const hitEl = arr.find((el) => cleanBlock(el).includes(needle)) ?? (shortNeedle.length >= 4 ? arr.find((el) => cleanBlock(el).includes(shortNeedle)) : void 0);
+          if (hitEl) {
+            hitEl.scrollIntoView({ behavior: "smooth", block: "center" });
+            hitEl.addClass("sv-jump-flash");
+            window.setTimeout(() => hitEl.removeClass("sv-jump-flash"), 1400);
+          }
+        }, 50);
+      }
+    }
+  }
+  buildLocalContext(paras, para, quote) {
+    if (paras.length === 0) return quote ?? "";
+    const idx = para ? Math.max(0, paras.findIndex((p) => p.n >= para)) : 0;
+    const slice = paras.slice(Math.max(0, idx - 2), idx + 4);
+    return slice.map((p) => p.text).join("\n\n");
+  }
+  titleOf(path) {
+    return (path.split("/").pop() ?? path).replace(/\.md$/i, "");
+  }
+};
+
 // src/glossView.ts
+var import_obsidian6 = require("obsidian");
 var VIEW_TYPE_GLOSS = "scholia-gloss-view";
 var GlossMarginView = class extends import_obsidian6.ItemView {
   constructor(leaf, store, controller) {
@@ -3444,12 +3566,29 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
       })
     );
     this.registerDomEvent(this.containerEl, "keydown", (e) => {
+      if (e.isComposing) return;
       const target = e.target;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-      if (e.key === "[" || e.key === "]") {
-        e.preventDefault();
-        this.stepActiveCard(e.key === "]" ? 1 : -1);
-      } else if (e.key === "Escape") {
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === "[" || e.key === "]") {
+          e.preventDefault();
+          this.stepActiveCard(e.key === "]" ? 1 : -1);
+          return;
+        }
+        if (e.key === "/") {
+          e.preventDefault();
+          this.focusComposer();
+          return;
+        }
+        if (e.key === "b" || e.key === "B") {
+          e.preventDefault();
+          this.triggerBrief();
+          return;
+        }
+      }
+      if (e.key === "Escape") {
         void this.collapseActiveCard();
       }
     });
@@ -3515,25 +3654,44 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
   }
   stepActiveCard(dir) {
     if (!this.currentPath) return;
+    const cardEls = Array.from(
+      this.contentEl.querySelectorAll("[data-gloss-id], [data-note-id]")
+    );
+    const orderedIds = cardEls.map((el) => el.dataset.glossId || el.dataset.noteId).filter((x) => Boolean(x));
     const glosses = this.store.getGlosses(this.currentPath);
-    if (glosses.length === 0) return;
+    const notes = this.store.getAnnotations(this.currentPath);
+    const ids = orderedIds.length > 0 ? orderedIds : glosses.map((g) => g.id);
+    if (ids.length === 0) return;
     const curId = this.controller.getActiveId();
-    const idx = glosses.findIndex((g) => g.id === curId);
-    const nextIdx = idx < 0 ? 0 : (idx + dir + glosses.length) % glosses.length;
-    const next = glosses[nextIdx];
-    if (!next) return;
-    for (const g of glosses) {
-      if (g.id !== next.id && !g.collapsed) {
-        g.collapsed = true;
-        void this.store.upsertGloss(g, true);
+    const idx = curId ? ids.indexOf(curId) : -1;
+    const nextIdx = idx < 0 ? 0 : (idx + dir + ids.length) % ids.length;
+    const nextId = ids[nextIdx];
+    if (!nextId) return;
+    const nextGloss = glosses.find((g) => g.id === nextId);
+    if (nextGloss) {
+      for (const g of glosses) {
+        if (g.id !== nextGloss.id && !g.collapsed) {
+          g.collapsed = true;
+          void this.store.upsertGloss(g, true);
+        }
       }
+      if (nextGloss.collapsed) {
+        nextGloss.collapsed = false;
+        void this.store.upsertGloss(nextGloss, true);
+      }
+      this.controller.setActiveId(nextGloss.id);
+      this.scrollToCard(nextGloss.id);
+      if (nextGloss.fromPara || nextGloss.quote) {
+        void this.controller.jumpToParagraph(this.currentPath, nextGloss.fromPara, nextGloss.quote);
+      }
+      return;
     }
-    if (next.collapsed) {
-      next.collapsed = false;
-      void this.store.upsertGloss(next, true);
+    const nextNote = notes.find((n) => n.id === nextId);
+    if (nextNote) {
+      this.controller.setActiveId(nextNote.id);
+      this.scrollToCard(nextNote.id);
+      void this.controller.jumpToParagraph(this.currentPath, nextNote.para, nextNote.quote);
     }
-    this.controller.setActiveId(next.id);
-    if (next.fromPara) void this.controller.jumpToParagraph(this.currentPath, next.fromPara);
   }
   async collapseActiveCard() {
     if (!this.currentPath) return;
@@ -3739,6 +3897,8 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
               void this.store.upsertAnnotation(ann);
             },
             onUpdateNote: (txt) => {
+              const exists = this.store.getAnnotations(this.currentPath).some((a) => a.id === ann.id);
+              if (!exists) return;
               ann.note = txt;
               ann.updatedAt = Date.now();
               void this.store.upsertAnnotation(ann);
@@ -3751,7 +3911,7 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
     const composer = root.createDiv({ cls: "composer sv-gm-composer" });
     if (items.length === 0) {
       const chips = composer.createDiv({ cls: "sv-gm-starters" });
-      for (const q of ARTICLE_QUESTIONS) {
+      for (const q of zh ? ARTICLE_QUESTIONS_ZH : ARTICLE_QUESTIONS) {
         const chip = chips.createEl("button", {
           cls: "lens-starter sv-gm-starter",
           text: q,
@@ -3820,7 +3980,8 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
         illustrate: this.illustrateOn
       });
     });
-    const targetScrollId = this.pendingScrollId || this.controller.consumePendingScrollId();
+    const ctrlScrollId = this.controller.consumePendingScrollId();
+    const targetScrollId = this.pendingScrollId || ctrlScrollId;
     if (targetScrollId) {
       const targetCard = root.querySelector(
         `[data-gloss-id="${targetScrollId}"], [data-note-id="${targetScrollId}"]`
@@ -3929,6 +4090,7 @@ var GlossMarginView = class extends import_obsidian6.ItemView {
 };
 
 // src/highlighter.ts
+var import_language = require("@codemirror/language");
 var import_state = require("@codemirror/state");
 var import_view = require("@codemirror/view");
 var import_obsidian7 = require("obsidian");
@@ -4072,24 +4234,58 @@ var refreshHighlightsEffect = import_state.StateEffect.define();
 function escapeRegex(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+function displayUnits(ch) {
+  const cp = ch.codePointAt(0) ?? 0;
+  return cp > 11903 ? 2 : 1;
+}
+function formatShortGloss(raw, maxUnits = 18) {
+  let t = raw.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/\s*[（(][^）)]*[）)]/g, "").trim();
+  if (!t) return void 0;
+  t = t.replace(/^(?:n|v|vt|vi|adj|adv|prep|conj|pron|abbr|phr|idiom)\.\s*/i, "");
+  const head = (t.split(/[；;、,，/。…\r\n]+|\.{2,}/)[0] ?? "").trim();
+  const cleaned = head.replace(
+    /的$/,
+    (m, _offset, str) => str.length >= 4 ? "" : m
+  );
+  if (!cleaned) return void 0;
+  const chars = Array.from(cleaned);
+  let total = 0;
+  for (const ch of chars) total += displayUnits(ch);
+  if (total <= maxUnits) return cleaned;
+  const budget = Math.max(4, maxUnits - 1);
+  let used = 0;
+  let cutIdx = 0;
+  while (cutIdx < chars.length) {
+    const w = displayUnits(chars[cutIdx]);
+    if (used + w > budget) break;
+    used += w;
+    cutIdx++;
+  }
+  if (cutIdx < chars.length && cutIdx > 0 && /[A-Za-z0-9]/.test(chars[cutIdx - 1]) && /[A-Za-z0-9]/.test(chars[cutIdx])) {
+    let wordStart = cutIdx - 1;
+    let wordUnits = displayUnits(chars[wordStart]);
+    while (wordStart > 0 && /[A-Za-z0-9'-]/.test(chars[wordStart - 1])) {
+      wordStart--;
+      wordUnits += displayUnits(chars[wordStart]);
+    }
+    if (used - wordUnits >= 4) {
+      cutIdx = wordStart;
+    }
+  }
+  const prefix = chars.slice(0, cutIdx).join("").replace(/[\s\-·.,:;]+$/, "");
+  return prefix ? `${prefix}\u2026` : void 0;
+}
 function extractShortGloss(entry, mode) {
   if (entry.status === "mastered") return void 0;
   const pickNative = () => {
-    let t = entry.definition.native?.trim();
+    const t = entry.definition.native?.trim();
     if (!t) return void 0;
-    t = t.replace(/\s*[（(][^）)]*[）)]/g, "");
-    const head = t.split(/[；;、,，/]/)[0]?.trim() ?? "";
-    const cleaned = head.replace(
-      /的$/,
-      (m, offset, str) => str.length >= 4 ? "" : m
-    );
-    if (!cleaned) return void 0;
-    return cleaned.length > 10 ? `${cleaned.slice(0, 9)}\u2026` : cleaned;
+    return formatShortGloss(t, 18);
   };
   const pickEnglish = () => {
     let t = entry.definition.english?.trim();
     if (!t) return void 0;
-    t = t.replace(/\s*\([^)]*\)/g, "");
+    t = t.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/\s*\([^)]*\)/g, "");
     const head = t.split(/[;/,]/)[0]?.trim().replace(/[.:\s]+$/, "") ?? "";
     if (!head) return void 0;
     const words = head.split(/\s+/);
@@ -4138,10 +4334,11 @@ function buildMatcher(store, notePath) {
     for (const item of aiItems) {
       const key = item.word.trim().toLowerCase();
       if (!key || !/[a-z]/i.test(key) || byKey.has(key)) continue;
+      const shortGloss = formatShortGloss(item.meaning, 18) ?? item.meaning.trim();
       byKey.set(key, {
         kind: "ai",
         id: key,
-        gloss: item.meaning.trim(),
+        gloss: shortGloss,
         tooltip: item.level ? `${item.word} (${item.level})
 ${item.meaning}` : `${item.word}
 ${item.meaning}`
@@ -4198,19 +4395,44 @@ function createEditorHighlightExtension(store) {
         const doc = view.state.doc;
         let frontmatterEnd = 0;
         if (doc.lines >= 2 && doc.line(1).text.trim() === "---") {
-          for (let ln = 2; ln <= Math.min(doc.lines, 80); ln++) {
-            if (doc.line(ln).text.trim() === "---") {
+          for (let ln = 2; ln <= doc.lines; ln++) {
+            const trimmed = doc.line(ln).text.trim();
+            if (trimmed === "---" || trimmed === "...") {
               frontmatterEnd = doc.line(ln).to;
               break;
             }
           }
         }
-        const spans = [];
+        const vocabSpans = [];
+        const underlineSpans = [];
         const zh = store.settings.lang === "zh";
+        const tree = (0, import_language.syntaxTree)(view.state);
         for (const { from, to } of view.visibleRanges) {
           const startPos = Math.max(from, frontmatterEnd);
           if (startPos >= to) continue;
+          const excluded = [];
+          tree.iterate({
+            from: startPos,
+            to,
+            enter(node) {
+              if (/(?:code|math|url|string|frontmatter|html|comment|formatting)/i.test(node.name)) {
+                excluded.push({ from: node.from, to: node.to });
+                return false;
+              }
+            }
+          });
           const slice = doc.sliceString(startPos, to);
+          const urlRe = /https?:\/\/\S+/g;
+          let um;
+          while ((um = urlRe.exec(slice)) !== null) {
+            excluded.push({ from: startPos + um.index, to: startPos + um.index + um[0].length });
+          }
+          const isExcluded = (a, b) => {
+            for (const ex of excluded) {
+              if (ex.from < b && ex.to > a) return true;
+            }
+            return false;
+          };
           if (regex) {
             regex.lastIndex = 0;
             let m;
@@ -4220,6 +4442,7 @@ function createEditorHighlightExtension(store) {
               if (!meta) continue;
               const absFrom = startPos + m.index;
               const absTo = absFrom + matched.length;
+              if (isExcluded(absFrom, absTo)) continue;
               const clsParts = meta.kind === "vocab" ? ["sv-hl-word", `sv-hl-${meta.status}`] : ["sv-ww-ai"];
               const attrs = {
                 title: meta.tooltip,
@@ -4229,20 +4452,20 @@ function createEditorHighlightExtension(store) {
                 clsParts.push("sv-ww-cm");
                 attrs["data-sv-gloss"] = meta.gloss;
               }
-              spans.push({ from: absFrom, to: absTo, cls: clsParts.join(" "), attrs });
+              vocabSpans.push({ from: absFrom, to: absTo, cls: clsParts.join(" "), attrs });
             }
           }
           const seenUnderlineRanges = /* @__PURE__ */ new Set();
           const addRangeMatches = (rawQuote, cls, attrs, dedupeUnderline = false) => {
             const q = rawQuote.trim();
             if (q.length < 2) return;
-            const pushSpan = (from2, to2) => {
+            const pushSpan = (uFrom, uTo) => {
               if (dedupeUnderline) {
-                const key = `${from2}:${to2}`;
+                const key = `${uFrom}:${uTo}:${cls}`;
                 if (seenUnderlineRanges.has(key)) return;
                 seenUnderlineRanges.add(key);
               }
-              spans.push({ from: from2, to: to2, cls, attrs });
+              underlineSpans.push({ from: uFrom, to: uTo, cls, attrs });
             };
             let matchedAny = false;
             let idx = 0;
@@ -4276,20 +4499,44 @@ function createEditorHighlightExtension(store) {
             }, true);
           }
         }
-        if (spans.length === 0) return import_view.Decoration.none;
-        spans.sort((a, b) => a.from - b.from || a.to - b.to);
-        const builder = new import_state.RangeSetBuilder();
-        for (const s of spans) {
-          builder.add(
-            s.from,
-            s.to,
-            import_view.Decoration.mark({
+        if (vocabSpans.length === 0 && underlineSpans.length === 0) return import_view.Decoration.none;
+        const finalSpans = [...underlineSpans];
+        for (const v of vocabSpans) {
+          if (!v.attrs["data-sv-gloss"]) {
+            finalSpans.push(v);
+            continue;
+          }
+          const cuts = /* @__PURE__ */ new Set([v.from, v.to]);
+          for (const u of underlineSpans) {
+            if (u.from > v.from && u.from < v.to) cuts.add(u.from);
+            if (u.to > v.from && u.to < v.to) cuts.add(u.to);
+          }
+          if (cuts.size === 2) {
+            finalSpans.push(v);
+          } else {
+            const pts = Array.from(cuts).sort((a, b) => a - b);
+            const strippedCls = v.cls.split(/\s+/).filter((c) => c !== "sv-ww-cm").join(" ");
+            const strippedAttrs = { ...v.attrs };
+            delete strippedAttrs["data-sv-gloss"];
+            for (let i = 0; i < pts.length - 1; i++) {
+              finalSpans.push({
+                from: pts[i],
+                to: pts[i + 1],
+                cls: i === 0 ? v.cls : strippedCls,
+                attrs: i === 0 ? v.attrs : strippedAttrs
+              });
+            }
+          }
+        }
+        return import_view.Decoration.set(
+          finalSpans.map(
+            (s) => import_view.Decoration.mark({
               class: s.cls,
               attributes: s.attrs
-            })
-          );
-        }
-        return builder.finish();
+            }).range(s.from, s.to)
+          ),
+          true
+        );
       }
     },
     {
@@ -4310,6 +4557,7 @@ var SKIP_TAGS = /* @__PURE__ */ new Set([
   "RUBY",
   "RT"
 ]);
+var READING_SKIP_ANCESTORS = ".mod-header, .inline-title, .sdk-page-props, .frontmatter, .frontmatter-container, .metadata-container, code, pre, mjx-container, .math, .katex, .callout-title-inner";
 function wrapQuoteRangesInContainer(container, items, alreadySelectors) {
   const valid = items.filter((it) => it.quote.trim().length >= 2);
   if (valid.length === 0) return;
@@ -4318,12 +4566,12 @@ function wrapQuoteRangesInContainer(container, items, alreadySelectors) {
   );
   const targets = blocks.length > 0 ? blocks : [container];
   for (const block of targets) {
-    if (block.closest(".frontmatter, .metadata-container, code, pre")) continue;
+    if (block.closest(READING_SKIP_ANCESTORS)) continue;
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const parent = node.parentElement;
         if (!parent) return NodeFilter.FILTER_REJECT;
-        if (parent.closest(`${alreadySelectors}, .frontmatter, .metadata-container, code, pre, rt`)) {
+        if (parent.closest(`${alreadySelectors}, ${READING_SKIP_ANCESTORS}, rt`)) {
           return NodeFilter.FILTER_REJECT;
         }
         if (parent.tagName === "SCRIPT" || parent.tagName === "STYLE" || parent.tagName === "BUTTON" || parent.tagName === "SVG") {
@@ -4381,7 +4629,11 @@ function wrapQuoteRangesInContainer(container, items, alreadySelectors) {
         if (localEnd <= localStart) continue;
         const text = seg.node.nodeValue ?? "";
         const frag = document.createDocumentFragment();
-        if (localStart > 0) frag.appendChild(document.createTextNode(text.slice(0, localStart)));
+        let beforeNode = null;
+        if (localStart > 0) {
+          beforeNode = document.createTextNode(text.slice(0, localStart));
+          frag.appendChild(beforeNode);
+        }
         const span = document.createElement("span");
         span.className = h.item.className;
         for (const [k, v] of Object.entries(h.item.attrs)) {
@@ -4391,6 +4643,12 @@ function wrapQuoteRangesInContainer(container, items, alreadySelectors) {
         frag.appendChild(span);
         if (localEnd < text.length) frag.appendChild(document.createTextNode(text.slice(localEnd)));
         seg.node.parentNode?.replaceChild(frag, seg.node);
+        if (beforeNode) {
+          seg.node = beforeNode;
+          seg.end = seg.start + localStart;
+        } else {
+          seg.end = seg.start;
+        }
       }
     }
   }
@@ -4424,7 +4682,7 @@ function highlightReadingContainer(container, store, notePath) {
           title: g.question?.trim() ? g.question.trim() : zh ? "Scholia AI \u5361\u7247\uFF08\u70B9\u51FB\u67E5\u770B\uFF09" : "Scholia Gloss card (click to view)"
         }
       })),
-      ".sv-ann-hl, .sv-gloss-hl"
+      ".sv-gloss-hl"
     );
   }
   const { regex, byKey } = buildMatcher(store, notePath);
@@ -4434,7 +4692,7 @@ function highlightReadingContainer(container, store, notePath) {
       const parent = node.parentElement;
       if (!parent) return NodeFilter.FILTER_REJECT;
       if (parent.closest(
-        ".sv-hl-word, .sv-ww-ruby, .sv-ww-ai, .frontmatter, .metadata-container, code, pre"
+        `.sv-hl-word, .sv-ww-ruby, .sv-ww-ai, ${READING_SKIP_ANCESTORS}`
       )) {
         return NodeFilter.FILTER_REJECT;
       }
@@ -4492,6 +4750,28 @@ function highlightReadingContainer(container, store, notePath) {
     }
   }
 }
+function unwrapReadingHighlights(container) {
+  container.querySelectorAll("ruby.sv-ww-ruby > rt.sv-ww-rt, rt.sv-ww-rt").forEach((rt) => rt.remove());
+  const existing = Array.from(
+    container.querySelectorAll(
+      "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai, span.sv-ann-hl, span.sv-gloss-hl"
+    )
+  );
+  const parents = /* @__PURE__ */ new Set();
+  for (let i = existing.length - 1; i >= 0; i--) {
+    const el = existing[i];
+    const parent = el.parentNode;
+    if (!parent) continue;
+    while (el.firstChild) {
+      parent.insertBefore(el.firstChild, el);
+    }
+    parent.removeChild(el);
+    parents.add(parent);
+  }
+  parents.forEach((p) => {
+    if (p.isConnected) p.normalize();
+  });
+}
 function refreshAllReadingViews(app, store) {
   const leaves = app.workspace.getLeavesOfType("markdown");
   for (const leaf of leaves) {
@@ -4499,25 +4779,7 @@ function refreshAllReadingViews(app, store) {
     if (!(view instanceof import_obsidian7.MarkdownView)) continue;
     const previewEl = view.previewMode?.containerEl;
     if (!previewEl) continue;
-    const existing = previewEl.querySelectorAll(
-      "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai, span.sv-ann-hl, span.sv-gloss-hl"
-    );
-    const parents = /* @__PURE__ */ new Set();
-    existing.forEach((el) => {
-      const parent = el.parentNode;
-      if (!parent) return;
-      let rawText = "";
-      if (el.tagName === "RUBY") {
-        el.childNodes.forEach((c) => {
-          if (c.nodeType === Node.TEXT_NODE) rawText += c.nodeValue ?? "";
-        });
-      } else {
-        rawText = el.textContent ?? "";
-      }
-      parent.replaceChild(document.createTextNode(rawText), el);
-      parents.add(parent);
-    });
-    parents.forEach((p) => p.normalize());
+    unwrapReadingHighlights(previewEl);
     highlightReadingContainer(previewEl, store, view.file?.path);
   }
 }
@@ -4590,14 +4852,17 @@ var LensController = class {
     registerDomEvent(document, "keydown", (ev) => {
       if (!this.el || !this.snapshot) return;
       const ke = ev;
+      if (ke.isComposing) return;
       if (ke.key === "Escape") {
         ke.preventDefault();
         this.hide();
         return;
       }
       if (this.mode === "actions" && !ke.ctrlKey && !ke.metaKey && !ke.altKey && ke.key.length === 1 && /\S/.test(ke.key)) {
-        const activeTag = document.activeElement?.tagName;
-        if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
+        const activeEl = document.activeElement;
+        if (activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.isContentEditable || Boolean(activeEl.closest(".cm-editor, [contenteditable='true']")))) {
+          return;
+        }
         ke.preventDefault();
         this.mode = "ask";
         this.render(ke.key);
@@ -4608,6 +4873,10 @@ var LensController = class {
     this.hide();
   }
   hide() {
+    if (this.selTimer !== null) {
+      window.clearTimeout(this.selTimer);
+      this.selTimer = null;
+    }
     if (this.el) {
       this.el.remove();
       this.el = null;
@@ -4619,8 +4888,6 @@ var LensController = class {
   }
   checkSelection() {
     if (!this.store.settings.lensEnabled) return;
-    const md = this.app.workspace.getActiveViewOfType(import_obsidian8.MarkdownView);
-    if (!md?.file) return;
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
     const range = sel.getRangeAt(0);
@@ -4630,10 +4897,24 @@ var LensController = class {
     if (!quote || quote.length < 2) return;
     const anchorEl = range.commonAncestorContainer.nodeType === Node.TEXT_NODE ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
     if (!anchorEl) return;
+    if (anchorEl.closest(
+      ".mod-header, .inline-title, .metadata-container, .sdk-page-props, .frontmatter, .frontmatter-container, code, pre, mjx-container, .math, .katex"
+    )) {
+      return;
+    }
     const inNote = Boolean(
       anchorEl.closest(".markdown-preview-view") || anchorEl.closest(".cm-editor")
     );
     if (!inNote) return;
+    let md = null;
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      if (leaf.view instanceof import_obsidian8.MarkdownView && leaf.view.containerEl.contains(anchorEl)) {
+        md = leaf.view;
+        break;
+      }
+    }
+    if (!md) md = this.app.workspace.getActiveViewOfType(import_obsidian8.MarkdownView);
+    if (!md?.file) return;
     const rect = range.getBoundingClientRect();
     if (!rect || rect.width === 0 && rect.height === 0) return;
     let line;
@@ -4659,6 +4940,7 @@ var LensController = class {
     el.empty();
     const zh = this.store.settings.lang === "zh";
     const { quote, articlePath, line } = this.snapshot;
+    const existingAnn = this.store.getAnnotations(articlePath).find((a) => a.quote.trim() === quote.trim());
     if (this.mode === "actions") {
       const row = el.createDiv({ cls: "sv-lens-row" });
       const askBtn = row.createEl("button", {
@@ -4687,7 +4969,7 @@ var LensController = class {
       row.createSpan({ cls: "sv-lens-sep" });
       for (const c of MARKER_COLORS) {
         const dot = row.createEl("button", {
-          cls: `lens-dot sv-marker-${c}`,
+          cls: `lens-dot sv-marker-${c}${existingAnn?.color === c ? " is-on" : ""}`,
           attr: { type: "button", title: zh ? `\u9AD8\u4EAE (${c})` : `Highlight (${c})` }
         });
         dot.addEventListener("click", async () => {
@@ -4704,6 +4986,7 @@ var LensController = class {
       });
       (0, import_obsidian8.setIcon)(noteBtn, "pencil");
       noteBtn.addEventListener("click", () => {
+        if (existingAnn) this.selectedColor = existingAnn.color;
         this.mode = "note";
         this.render();
       });
@@ -4800,6 +5083,7 @@ var LensController = class {
         cls: "sv-lens-textarea",
         attr: { rows: "2", placeholder: zh ? "\u5199\u4E0B\u6279\u6CE8\u2026 (Ctrl+Enter \u4FDD\u5B58)" : "Write a note\u2026 (Ctrl+Enter)" }
       });
+      if (existingAnn?.note) ta.value = existingAnn.note;
       const saveBtn = wrap.createEl("button", {
         cls: "sv-lens-save-note",
         text: zh ? "\u4FDD\u5B58\u6279\u6CE8" : "Save note",
@@ -5060,9 +5344,12 @@ var PracticeSession = class _PracticeSession {
   static normalize(s) {
     return s.toLowerCase().replace(/[^a-z0-9'\s-]/g, " ").replace(/\s+/g, " ").trim();
   }
+  cleanOptionText(raw) {
+    return raw.replace(/\s*<br\s*\/?>\s*/gi, " \xB7 ").replace(/<[^>]+>/g, "").replace(/\s*\n+\s*/g, " \xB7 ").trim();
+  }
   meaningPair(entry) {
-    const nat = entry.definition.native.trim();
-    const eng = entry.definition.english.trim();
+    const nat = this.cleanOptionText(entry.definition.native);
+    const eng = this.cleanOptionText(entry.definition.english);
     const pos = entry.definition.partOfSpeech.trim();
     if (nat) {
       return { primary: nat, secondary: isPhrase(entry) ? "" : eng };
@@ -5073,28 +5360,45 @@ var PracticeSession = class _PracticeSession {
     const e = this.current;
     if (!e) {
       this.options = [];
+      this.phraseOptions = [];
       return;
     }
     const target = this.meaningPair(e);
-    const distractors = this.similarCandidates(
+    const seenMeanings = /* @__PURE__ */ new Set([target.primary.trim().toLowerCase()]);
+    const distractors = [];
+    for (const cand of this.similarCandidates(
       e,
-      (cand) => cand.definition.native.trim() !== "" || cand.definition.english.trim() !== ""
-    ).slice(0, 3).map((cand) => {
+      (c) => c.definition.native.trim() !== "" || c.definition.english.trim() !== ""
+    )) {
       const pair = this.meaningPair(cand);
-      return {
+      const norm = pair.primary.trim().toLowerCase();
+      if (!norm || seenMeanings.has(norm)) continue;
+      seenMeanings.add(norm);
+      distractors.push({
         id: cand.id,
         primary: pair.primary,
         secondary: pair.secondary,
         correct: false
-      };
-    });
+      });
+      if (distractors.length >= 3) break;
+    }
     this.options = shuffle([
       { id: e.id, primary: target.primary, secondary: target.secondary, correct: true },
       ...distractors
     ]);
-    const phraseDistractors = this.similarCandidates(e, (cand) => displayWord(cand).trim() !== "").slice(0, 3).map((cand) => ({ id: cand.id, primary: displayWord(cand), secondary: "", correct: false }));
+    const targetWord = displayWord(e).trim();
+    const seenWords = /* @__PURE__ */ new Set([targetWord.toLowerCase()]);
+    const phraseDistractors = [];
+    for (const cand of this.similarCandidates(e, (c) => displayWord(c).trim() !== "")) {
+      const w = displayWord(cand).trim();
+      const norm = w.toLowerCase();
+      if (!norm || seenWords.has(norm)) continue;
+      seenWords.add(norm);
+      phraseDistractors.push({ id: cand.id, primary: w, secondary: "", correct: false });
+      if (phraseDistractors.length >= 3) break;
+    }
     this.phraseOptions = shuffle([
-      { id: e.id, primary: displayWord(e), secondary: "", correct: true },
+      { id: e.id, primary: targetWord || displayWord(e), secondary: "", correct: true },
       ...phraseDistractors
     ]);
   }
@@ -5414,10 +5718,16 @@ function buildSentenceSegments(sentence, entry, blanked) {
 
 // src/practiceModal.ts
 var PracticeModal = class extends import_obsidian9.Modal {
-  constructor(app, store, words, initialMode = "mixed") {
+  constructor(app, store, words, initialMode = "mixed", customPool) {
     super(app);
     this.store = store;
-    this.session = new PracticeSession(words, store.all(), initialMode);
+    this.speakTimer = null;
+    this.customPoolIds = null;
+    const all = store.all();
+    if (customPool && customPool.length > 0 && customPool.length < all.length) {
+      this.customPoolIds = new Set(customPool.map((w) => w.id));
+    }
+    this.session = new PracticeSession(words, all, initialMode);
     this.onKeyDownBound = (ev) => this.handleKeyDown(ev);
   }
   onOpen() {
@@ -5429,21 +5739,33 @@ var PracticeModal = class extends import_obsidian9.Modal {
     this.speakCurrent();
   }
   onClose() {
+    if (this.speakTimer !== null) {
+      window.clearTimeout(this.speakTimer);
+      this.speakTimer = null;
+    }
     window.removeEventListener("keydown", this.onKeyDownBound);
     Speech.stop();
     this.contentEl.empty();
   }
   speakCurrent() {
+    if (this.speakTimer !== null) {
+      window.clearTimeout(this.speakTimer);
+      this.speakTimer = null;
+    }
     if (this.session.finished || !this.session.answer) return;
     if (!["listen", "dictation", "flashcard"].includes(this.session.activeKind)) return;
     const word = this.session.answer;
     const accent = this.store.settings.accent;
-    window.setTimeout(() => Speech.say(word, accent, false), 180);
+    this.speakTimer = window.setTimeout(() => {
+      this.speakTimer = null;
+      Speech.say(word, accent, false);
+    }, 180);
   }
   handleKeyDown(ev) {
     if (this.session.finished) return;
+    if (ev.isComposing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     const target = ev.target;
-    const inInput = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
+    const inInput = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || Boolean(target?.isContentEditable);
     if (ev.key === "Enter" && !inInput) {
       if (this.session.checked) {
         ev.preventDefault();
@@ -5732,8 +6054,8 @@ var PracticeModal = class extends import_obsidian9.Modal {
     if (this.session.cardRevealed) {
       card.createEl("hr", { cls: "sv-divider" });
       const ans = card.createDiv({ cls: "sv-flashcard-answer" });
-      if (d.native) ans.createDiv({ cls: "sv-answer-native", text: d.native });
-      if (d.english) ans.createDiv({ cls: "sv-answer-english", text: d.english });
+      if (d.native) ans.createDiv({ cls: "sv-answer-native", text: this.cleanBreakText(d.native) });
+      if (d.english) ans.createDiv({ cls: "sv-answer-english", text: this.cleanBreakText(d.english) });
       if (d.collocations || d.tip) {
         const notes = ans.createDiv({ cls: "sv-phrase-notes sv-flashcard-notes" });
         if (d.collocations) {
@@ -5767,7 +6089,7 @@ var PracticeModal = class extends import_obsidian9.Modal {
   renderPhraseNotes(parent, entry, t, revealed) {
     const d = entry.definition;
     const box = parent.createDiv({ cls: "sv-phrase-notes" });
-    if (revealed && d.native) box.createDiv({ cls: "sv-dict-native", text: d.native });
+    if (revealed && d.native) box.createDiv({ cls: "sv-dict-native", text: this.cleanBreakText(d.native) });
     if (revealed && d.collocations) {
       const row = box.createDiv({ cls: "sv-phrase-note" });
       row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
@@ -5820,7 +6142,10 @@ var PracticeModal = class extends import_obsidian9.Modal {
     const answer = this.session.answer;
     const card = stage.createDiv({ cls: "sv-card sv-prompt-card" });
     card.createDiv({ cls: "sv-stage-hint", text: t("practice.recall.hint") });
-    card.createDiv({ cls: "sv-recall-meaning", text: maskPhraseHint(d.native, entry) || maskPhraseHint(d.english, entry) || "\u2014" });
+    card.createDiv({
+      cls: "sv-recall-meaning",
+      text: this.cleanBreakText(maskPhraseHint(d.native, entry) || maskPhraseHint(d.english, entry) || "\u2014")
+    });
     const meta = card.createDiv({ cls: "sv-word-meta" });
     if (d.partOfSpeech) meta.createSpan({ cls: "sv-pos", text: d.partOfSpeech });
     const words = answer.trim().split(/\s+/).length;
@@ -5862,7 +6187,7 @@ var PracticeModal = class extends import_obsidian9.Modal {
     card.createDiv({ cls: "sv-serif-word", text: this.session.answer });
     const meta = card.createDiv({ cls: "sv-word-meta" });
     if (d.partOfSpeech) meta.createSpan({ cls: "sv-pos", text: d.partOfSpeech });
-    if (d.native) card.createDiv({ cls: "sv-dict-native", text: d.native });
+    if (d.native) card.createDiv({ cls: "sv-dict-native", text: this.cleanBreakText(d.native) });
     if (d.collocations) {
       const row = card.createDiv({ cls: "sv-phrase-note" });
       row.createSpan({ cls: "sv-phrase-note-label", text: t("practice.collocations") });
@@ -5905,7 +6230,7 @@ var PracticeModal = class extends import_obsidian9.Modal {
       if (checkBtn) checkBtn.disabled = !this.session.typed.trim();
     });
     input.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" && !disabled && this.session.typed.trim()) {
+      if (ev.key === "Enter" && !ev.isComposing && !disabled && this.session.typed.trim()) {
         ev.preventDefault();
         void this.submitDictation();
       }
@@ -5956,11 +6281,11 @@ var PracticeModal = class extends import_obsidian9.Modal {
       top.createSpan({ cls: "sv-pos", text: d.partOfSpeech });
     }
     const meaning = card.createDiv({ cls: "sv-dict-meaning" });
-    if (d.native) meaning.createDiv({ cls: "sv-dict-native", text: d.native });
+    if (d.native) meaning.createDiv({ cls: "sv-dict-native", text: this.cleanBreakText(d.native) });
     if (d.english) {
       meaning.createDiv({
         cls: "sv-dict-english",
-        text: checked ? d.english : maskedText(d.english, entry)
+        text: this.cleanBreakText(checked ? d.english : maskedText(d.english, entry))
       });
     }
     if (sent) {
@@ -6017,7 +6342,7 @@ var PracticeModal = class extends import_obsidian9.Modal {
       }
     });
     input.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" && !checked && this.session.typed.trim()) {
+      if (ev.key === "Enter" && !ev.isComposing && !checked && this.session.typed.trim()) {
         ev.preventDefault();
         void this.submitDictation();
       }
@@ -6200,7 +6525,7 @@ var PracticeModal = class extends import_obsidian9.Modal {
         info.createDiv({ cls: "sv-missed-word", text: w });
         info.createDiv({
           cls: "sv-missed-meaning",
-          text: e.definition.native || e.definition.english
+          text: this.cleanBreakText(e.definition.native || e.definition.english)
         });
       }
     }
@@ -6212,7 +6537,8 @@ var PracticeModal = class extends import_obsidian9.Modal {
     nextRoundBtn.addEventListener("click", () => {
       SoundFX.playTap();
       const all = this.store.all();
-      const picked = pickForPractice(all, this.store.settings.roundSize);
+      const candidatePool = this.customPoolIds ? all.filter((w) => this.customPoolIds.has(w.id)) : all;
+      const picked = pickForPractice(candidatePool.length > 0 ? candidatePool : all, this.store.settings.roundSize);
       this.session = new PracticeSession(picked, all, this.session.mode);
       this.render();
       this.speakCurrent();
@@ -6723,10 +7049,8 @@ var VocabStore = class {
       ...raw?.settings ?? {},
       aiProfiles: { ...raw?.settings?.aiProfiles ?? {} }
     };
-    if (this.settings.webSearchProvider === "none" && !this.settings.webSearchApiKey) {
-      this.settings.webSearchProvider = "free";
-    }
-    this.entries = Array.isArray(raw?.vocabulary) ? raw.vocabulary : [];
+    const loadedEntries = Array.isArray(raw?.vocabulary) ? raw.vocabulary : [];
+    this.entries = loadedEntries.map((e) => sanitizeVocabularyEntry(e));
     this.wordWiseCache = raw?.wordWiseCache ?? {};
     this.glosses = raw?.glosses ?? {};
     this.annotations = raw?.annotations ?? {};
@@ -6892,7 +7216,12 @@ var VocabStore = class {
         sources.unshift(source);
         addedSource = true;
       }
-      const pick = (incoming, current) => preserveExistingDefinition ? current.trim() || incoming.trim() : incoming.trim() || current.trim();
+      const pick = (incoming, current) => preserveExistingDefinition ? sanitizeVocabText(current).trim() || sanitizeVocabText(incoming).trim() : sanitizeVocabText(incoming).trim() || sanitizeVocabText(current).trim();
+      const nextCollocations = pick(
+        definition.collocations ?? "",
+        existing.definition.collocations ?? ""
+      );
+      const nextTip = pick(definition.tip ?? "", existing.definition.tip ?? "");
       const updated = {
         ...existing,
         surface: surface.trim() || existing.surface,
@@ -6901,16 +7230,18 @@ var VocabStore = class {
           partOfSpeech: pick(definition.partOfSpeech, existing.definition.partOfSpeech),
           pronunciation: pick(definition.pronunciation, existing.definition.pronunciation),
           english: pick(definition.english, existing.definition.english),
-          native: pick(definition.native, existing.definition.native)
+          native: pick(definition.native, existing.definition.native),
+          ...nextCollocations ? { collocations: nextCollocations } : {},
+          ...nextTip ? { tip: nextTip } : {}
         },
-        sources,
+        sources: sources.map((s) => ({ ...s, sentence: sanitizeVocabText(s.sentence) })),
         updatedAt: now
       };
       this.entries[idx] = updated;
       await this.save();
       return { entry: updated, existed: true, addedSource };
     }
-    const created = createEntry(surface, definition, source, now);
+    const created = sanitizeVocabularyEntry(createEntry(surface, definition, source, now));
     this.entries.unshift(created);
     await this.save();
     return { entry: created, existed: false, addedSource: Boolean(source) };
@@ -7109,7 +7440,9 @@ function renderWordMarkdown(entry) {
     for (const s of entry.sources) {
       const link = s.articleId.endsWith(".md") ? `[[${s.articleId.replace(/\.md$/, "")}|${s.title || s.articleId}]]` : s.title || s.articleId;
       if (s.sentence) {
-        lines.push(`> ${s.sentence}`);
+        for (const ln of s.sentence.split(/\r?\n/)) {
+          lines.push(`> ${ln}`);
+        }
       }
       if (link) {
         lines.push(`> \u2014 ${link}`);
@@ -7120,7 +7453,36 @@ function renderWordMarkdown(entry) {
   return lines.join("\n");
 }
 function escapeYaml(s) {
-  return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, "\\n");
+}
+function sanitizeVocabText(s) {
+  if (!s) return "";
+  return s.replace(/<br\s*\/?>/gi, "\n");
+}
+function sanitizeVocabularyEntry(entry) {
+  const d = entry.definition ?? {
+    word: entry.surface ?? "",
+    partOfSpeech: "",
+    pronunciation: "",
+    english: "",
+    native: ""
+  };
+  const collocations = sanitizeVocabText(d.collocations).trim();
+  const tip = sanitizeVocabText(d.tip).trim();
+  return {
+    ...entry,
+    definition: {
+      ...d,
+      english: sanitizeVocabText(d.english),
+      native: sanitizeVocabText(d.native),
+      ...collocations ? { collocations } : {},
+      ...tip ? { tip } : {}
+    },
+    sources: Array.isArray(entry.sources) ? entry.sources.map((s) => ({
+      ...s,
+      sentence: sanitizeVocabText(s.sentence)
+    })) : []
+  };
 }
 
 // src/vocabView.ts
@@ -7316,14 +7678,59 @@ var VocabItemView = class extends import_obsidian12.ItemView {
     }
     const leaf = this.app.workspace.getLeaf(false);
     await leaf.openFile(file);
+    if (!(leaf.view instanceof import_obsidian12.MarkdownView)) return;
+    const mdView = leaf.view;
+    let targetLine = null;
     const lineMatch = /^L(\d+)$/.exec(source.blockId);
-    if (lineMatch && leaf.view instanceof import_obsidian12.MarkdownView) {
-      const line = Math.max(0, parseInt(lineMatch[1], 10) - 1);
-      leaf.view.editor.setCursor({ line, ch: 0 });
-      leaf.view.editor.scrollIntoView(
-        { from: { line, ch: 0 }, to: { line, ch: 0 } },
+    if (lineMatch) {
+      targetLine = Math.max(0, parseInt(lineMatch[1], 10) - 1);
+    } else {
+      const content = await this.app.vault.cachedRead(file);
+      const lines = content.split("\n");
+      const probe = (source.sentence || source.quote || "").replace(/[#>*_`\[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 42).toLowerCase();
+      if (probe) {
+        const foundIdx = lines.findIndex(
+          (ln) => ln.replace(/[#>*_`\[\]]/g, "").replace(/\s+/g, " ").toLowerCase().includes(probe)
+        );
+        if (foundIdx >= 0) targetLine = foundIdx;
+      }
+      if (targetLine === null && source.quote) {
+        const qLower = source.quote.trim().toLowerCase();
+        const foundIdx = lines.findIndex((ln) => ln.toLowerCase().includes(qLower));
+        if (foundIdx >= 0) targetLine = foundIdx;
+      }
+    }
+    if (targetLine === null) return;
+    if (mdView.getMode() === "source") {
+      mdView.editor.setCursor({ line: targetLine, ch: 0 });
+      mdView.editor.scrollIntoView(
+        { from: { line: targetLine, ch: 0 }, to: { line: targetLine, ch: 0 } },
         true
       );
+    } else {
+      mdView.previewMode?.applyScroll(targetLine);
+      const needle = (source.sentence || source.quote || "").replace(/[#>*_`\[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 40).toLowerCase();
+      const container = mdView.previewMode?.containerEl;
+      if (container && needle) {
+        window.setTimeout(() => {
+          const blocks = Array.from(
+            container.querySelectorAll(
+              ".markdown-preview-sizer p, .markdown-preview-sizer li, .markdown-preview-sizer blockquote"
+            )
+          );
+          const clean = (el) => {
+            const c = el.cloneNode(true);
+            c.querySelectorAll("rt").forEach((rt) => rt.remove());
+            return (c.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+          };
+          const hit = blocks.find((el) => clean(el).includes(needle));
+          if (hit) {
+            hit.scrollIntoView({ behavior: "smooth", block: "center" });
+            hit.addClass("sv-jump-flash");
+            window.setTimeout(() => hit.removeClass("sv-jump-flash"), 1400);
+          }
+        }, 50);
+      }
     }
   }
   triggerImportJson() {
@@ -7799,59 +8206,71 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
       const sel = window.getSelection();
       if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
       const rawTarget = ev.target;
-      const md = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
-      if (!md?.file) return;
-      const wordEl = rawTarget?.closest(
-        "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai"
-      );
-      if (wordEl) {
-        let word = "";
-        if (wordEl.tagName === "RUBY") {
-          wordEl.childNodes.forEach((n) => {
-            if (n.nodeType === Node.TEXT_NODE) word += n.nodeValue ?? "";
-          });
-          word = word.trim();
-        } else {
-          word = (wordEl.textContent ?? "").trim();
+      if (!rawTarget) return;
+      let md = null;
+      for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+        if (leaf.view instanceof import_obsidian13.MarkdownView && leaf.view.containerEl.contains(rawTarget)) {
+          md = leaf.view;
+          break;
         }
-        if (!word) word = (wordEl.dataset.svWord ?? "").trim();
-        if (!word) return;
-        const line = md.getMode() === "source" ? md.editor.getCursor("from").line + 1 : void 0;
-        void this.openWordWiseDictionaryGloss(md.file.path, word, line);
-        return;
       }
-      const annEl = rawTarget?.closest("span.sv-ann-hl");
+      if (!md) md = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
+      if (!md?.file) return;
+      const activeFilePath = md.file.path;
+      const annEl = rawTarget.closest("span.sv-ann-hl");
       const annId = annEl?.dataset.svAnnId;
-      if (annId) {
+      if (annId && annEl) {
         document.querySelectorAll(".sv-ann-hl.is-active, .sv-gloss-hl.is-active").forEach((el) => el.removeClass("is-active"));
         annEl.addClass("is-active");
         void (async () => {
-          const view = await this.activateGlossMarginView(md.file.path);
+          const view = await this.activateGlossMarginView(activeFilePath);
           this.glossController.setActiveId(annId, true);
           view?.scrollToCard(annId);
         })();
         return;
       }
-      const glossEl = rawTarget?.closest("span.sv-gloss-hl");
+      const glossEl = rawTarget.closest("span.sv-gloss-hl");
       const glossId = glossEl?.dataset.svGlossId;
-      if (glossId) {
-        document.querySelectorAll(".sv-ann-hl.is-active, .sv-gloss-hl.is-active").forEach((el) => el.removeClass("is-active"));
-        glossEl.addClass("is-active");
-        void (async () => {
-          const list = this.store.getGlosses(md.file.path);
-          for (const g of list) {
-            if (g.id !== glossId && !g.collapsed) {
-              g.collapsed = true;
-              await this.store.upsertGloss(g, true);
-            } else if (g.id === glossId && g.collapsed) {
-              g.collapsed = false;
-              await this.store.upsertGloss(g, true);
+      const wordEl = rawTarget.closest(
+        "ruby.sv-ww-ruby, span.sv-hl-word, span.sv-ww-ai"
+      );
+      if (glossId && glossEl) {
+        const matchedGloss = this.store.getGlosses(activeFilePath).find((g) => g.id === glossId);
+        const wordText = wordEl ? extractCleanBlockText(wordEl).trim() : "";
+        const isSameTarget = !wordEl || !matchedGloss || matchedGloss.action === "define" || (matchedGloss.quote ?? "").trim().toLowerCase() === wordText.toLowerCase();
+        if (isSameTarget) {
+          document.querySelectorAll(".sv-ann-hl.is-active, .sv-gloss-hl.is-active").forEach((el) => el.removeClass("is-active"));
+          glossEl.addClass("is-active");
+          void (async () => {
+            const list = this.store.getGlosses(activeFilePath);
+            for (const g of list) {
+              if (g.id !== glossId && !g.collapsed) {
+                g.collapsed = true;
+                await this.store.upsertGloss(g, true);
+              } else if (g.id === glossId && g.collapsed) {
+                g.collapsed = false;
+                await this.store.upsertGloss(g, true);
+              }
             }
-          }
-          const view = await this.activateGlossMarginView(md.file.path);
-          this.glossController.setActiveId(glossId, true);
-          view?.scrollToCard(glossId);
-        })();
+            const view = await this.activateGlossMarginView(activeFilePath);
+            this.glossController.setActiveId(glossId, true);
+            view?.scrollToCard(glossId);
+          })();
+          return;
+        }
+      }
+      if (wordEl) {
+        let word = extractCleanBlockText(wordEl).trim();
+        if (!word) word = (wordEl.dataset.svWord ?? "").trim();
+        if (!word) return;
+        let line;
+        if (md.getMode() === "source") {
+          const cm = md.editor.cm;
+          const pos = cm?.posAtCoords?.({ x: ev.clientX, y: ev.clientY }) ?? null;
+          line = pos !== null && cm ? cm.state.doc.lineAt(pos).number : md.editor.getCursor("from").line + 1;
+        }
+        void this.openWordWiseDictionaryGloss(activeFilePath, word, line);
+        return;
       }
     });
     this.registerEvent(
@@ -7872,7 +8291,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
                   "yellow",
                   line
                 );
-                gView?.scrollToCard(ann.id);
+                if (ann) gView?.scrollToCard(ann.id);
               })();
             });
           });
@@ -7907,6 +8326,13 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
         }
       }
       if (!el?.closest(".markdown-preview-view")) return;
+      const sel = window.getSelection();
+      const hasSel = Boolean(sel && !sel.isCollapsed && sel.toString().trim().length > 0);
+      if (!hasSel && el.closest(
+        "a, button, input, textarea, select, code, pre, .mod-header, .inline-title, .metadata-container, .sdk-page-props, .callout-fold"
+      )) {
+        return;
+      }
       const target = this.getReadingViewWordContext(ev);
       if (!target || !target.word || target.word.length > 60) return;
       ev.preventDefault();
@@ -7919,7 +8345,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
           void this.quickSaveTarget(target);
         });
       });
-      const rawSel = window.getSelection()?.toString() ?? "";
+      const rawSel = extractCleanSelectionText(window.getSelection());
       if (rawSel.trim()) {
         menu.addSeparator();
         menu.addItem((item) => {
@@ -7953,6 +8379,11 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
         this.hideImageExplainPill();
       }
     });
+    this.registerDomEvent(document, "scroll", () => this.hideImageExplainPill(), true);
+    this.registerDomEvent(window, "resize", () => this.hideImageExplainPill());
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", () => this.hideImageExplainPill())
+    );
     const editorHL = createEditorHighlightExtension(this.store);
     this.registerEditorExtension(editorHL.extension);
     this.register(editorHL.dispose);
@@ -8083,7 +8514,7 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
   }
   getReadingViewWordContext(ev) {
     const sel = window.getSelection();
-    let word = sel?.toString().trim() ?? "";
+    let word = extractCleanSelectionText(sel).trim();
     let blockEl = null;
     if (word && sel?.anchorNode) {
       const baseEl = sel.anchorNode.nodeType === Node.ELEMENT_NODE ? sel.anchorNode : sel.anchorNode.parentElement;
@@ -8091,9 +8522,34 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
     } else if (ev && typeof document.caretRangeFromPoint === "function") {
       const range = document.caretRangeFromPoint(ev.clientX, ev.clientY);
       if (range && range.startContainer.nodeType === Node.TEXT_NODE) {
-        const text = range.startContainer.textContent ?? "";
-        word = extractWordAtCursor(text, range.startOffset);
         const parentEl = range.startContainer.parentElement;
+        const rubyEl = parentEl?.closest("ruby.sv-ww-ruby");
+        const hitPad = 14;
+        if (rubyEl) {
+          const r = rubyEl.getBoundingClientRect();
+          if (ev.clientX >= r.left - hitPad && ev.clientX <= r.right + hitPad && ev.clientY >= r.top - hitPad && ev.clientY <= r.bottom + hitPad) {
+            word = extractCleanBlockText(rubyEl).trim();
+          }
+        } else {
+          const text = range.startContainer.textContent ?? "";
+          const isWordChar = (c) => /[A-Za-z'-]/.test(c);
+          let idx = Math.min(Math.max(range.startOffset, 0), Math.max(0, text.length - 1));
+          if (!isWordChar(text[idx]) && idx > 0 && isWordChar(text[idx - 1])) idx -= 1;
+          if (text && isWordChar(text[idx])) {
+            let s = idx;
+            let e = idx;
+            while (s > 0 && isWordChar(text[s - 1])) s--;
+            while (e < text.length && isWordChar(text[e])) e++;
+            const wordRange = document.createRange();
+            wordRange.setStart(range.startContainer, s);
+            wordRange.setEnd(range.startContainer, e);
+            const r = wordRange.getBoundingClientRect();
+            if (ev.clientX >= r.left - hitPad && ev.clientX <= r.right + hitPad && ev.clientY >= r.top - hitPad && ev.clientY <= r.bottom + hitPad) {
+              const raw = text.slice(s, e).replace(/^['-]+|['-]+$/g, "");
+              if (/[A-Za-z]/.test(raw)) word = raw;
+            }
+          }
+        }
         blockEl = parentEl?.closest("p, li, blockquote, h1, h2, h3, h4, h5, h6, td") ?? parentEl;
       }
     }
@@ -8194,6 +8650,9 @@ var ScholiaVocabularyPlugin = class extends import_obsidian13.Plugin {
   async onunload() {
     this.lensController?.destroy();
     this.hideImageExplainPill();
+    closeImageLightbox();
+    Speech.stop();
+    SoundFX.dispose();
   }
   showImageExplainPill(imgEl) {
     const md = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
@@ -8338,6 +8797,12 @@ function extractCleanBlockText(el) {
   const clone = el.cloneNode(true);
   clone.querySelectorAll("rt").forEach((rt) => rt.remove());
   return clone.textContent ?? "";
+}
+function extractCleanSelectionText(sel) {
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return "";
+  const frag = sel.getRangeAt(0).cloneContents();
+  frag.querySelectorAll("rt").forEach((rt) => rt.remove());
+  return frag.textContent ?? sel.toString();
 }
 function extractWordAtCursor(line, ch) {
   if (!line) return "";
